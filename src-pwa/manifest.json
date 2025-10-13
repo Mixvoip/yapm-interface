@@ -1,0 +1,33 @@
+{
+	"name": "Yet Another Password Manager",
+	"short_name": "YAPM",
+	"description": "A powerful password manager that can handle over 9000 passwords.",
+	"display": "browser",
+	"icons": [
+		{
+			"src": "icons/favicon-16x16.ico",
+			"sizes": "16x16",
+			"type": "image/ico"
+		},
+		{
+			"src": "icons/favicon-32x32.ico",
+			"sizes": "32x32",
+			"type": "image/ico"
+		},
+		{
+			"src": "icons/favicon-64x64.ico",
+			"sizes": "64x64",
+			"type": "image/ico"
+		},
+		{
+			"src": "icons/favicon-96x96.ico",
+			"sizes": "96x96",
+			"type": "image/ico"
+		},
+		{
+			"src": "icons/favicon-128x128.ico",
+			"sizes": "128x128",
+			"type": "image/ico"
+		}
+	]
+}

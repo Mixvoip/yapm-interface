@@ -1,0 +1,102 @@
+// app global css in SCSS form
+.body--dark {
+	--q-primary: #{$dark-primary};
+	--q-secondary: #{$dark-secondary};
+	--q-accent: #{$dark-accent};
+	--q-positive: #{$dark-positive};
+	--q-negative: #{$dark-negative};
+	--q-info: #{$dark-info};
+	--q-warning: #{$dark-warning};
+}
+
+.row-marker {
+	position: absolute;
+	top: 3px;
+	bottom: 3px;
+	left: 3px;
+	width: 3px;
+}
+
+.select-list-popup {
+	max-height: 300px;
+}
+
+.q-table-sticky-headers {
+	thead tr {
+		position: sticky;
+		background: $blue-grey-3;
+		z-index: 1;
+
+		&:first-child {
+			top: 0;
+		}
+	}
+
+	tbody {
+		scroll-margin-top: 48px;
+	}
+
+	&.q-table--loading thead tr:last-child {
+		top: 48px;
+	}
+}
+
+$scrollBarColor: #5EEAD4FF;
+
+::-webkit-scrollbar {
+	width: 10px;
+}
+
+// the track (progress bar) of the scrollbar
+::-webkit-scrollbar-track {
+	background-color: rgba($scrollBarColor, 0.2);
+	border-radius: 9px;
+}
+
+// the bottom corner of the scrollbar, where both horizontal and vertical scrollbars meet
+::-webkit-scrollbar-corner {
+	background-color: $scrollBarColor;
+}
+
+// the draggable scrolling handle
+::-webkit-scrollbar-thumb {
+	background-color: rgba($scrollBarColor, 0.75);
+	background-clip: content-box;
+	border: 3px solid transparent;
+	border-radius: 5px;
+
+	&:hover {
+		cursor: grab;
+		background-clip: border-box;
+	}
+}
+
+.accented-link {
+	color: $accent;
+	text-decoration: none;
+
+	&:hover {
+		text-decoration: underline;
+	}
+}
+
+@media (prefers-color-scheme: light) {
+	.q-field--filled .q-chip {
+		background-color: $grey-5;
+	}
+}
+
+@media (prefers-color-scheme: dark) {
+	a {
+		color: rgb(0, 122, 238);
+	}
+
+	.accented-link {
+		color: $dark-accent;
+	}
+
+	.q-table-sticky-headers thead tr {
+		background: $th-bg-color;
+	}
+}
+

@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import GroupPermissionSelect from "components/GroupPermissionSelect.vue";
+import { useQuasar, type ValidationRule } from "quasar";
+import { FolderField } from "src/enums/FolderField";
+import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
+import { max128CharsRule } from "src/functions/validation-rules/max-128-chars-rule";
+import { requiredRule } from "src/functions/validation-rules/required-rule";
+import FolderService from "src/services/FolderService";
+import type { FolderWithGroups } from "src/types/Folder/FolderWithGroups";
+import type { CreateFolderRequest } from "src/types/Requests/Folder/CreateFolderRequest";
+import { useVaultStore } from "stores/vault-store";
+import { ref } from "vue";
+
+/* ============ PROPS ============ */
+
+const modelValue = defineModel<boolean>({ required: true });
+const { vaultId, folder } = defineProps<{
+  vaultId: string;
+  folder?: FolderWithGroups;
+}>();
+
+/* ============ EMITS ============ */
+
+const emit = defineEmits<{ folderCreated: [id: string] }>();
+
+/* ========= LOCAL SCOPE ========= */
+
+const { notify } = useQuasar();
+const { getVault } = useVaultStore();
+/* ============= REFS ============ */
+
+const form = ref<CreateFolderRequest>({
+  name: "",
+  externalId: null,
+  vaultId: vaultId,
+  groups: [],
+});
+
+const loading = ref(false);
+const externalIdRules = ref<ValidationRule[]>([]);
+
+/* =========== METHODS =========== */
+
+async function submit() {
+  loading.value = true;
+  try {
+    const res = await FolderService.createFolder(form.value);
+    const createdFolderId = res.data.id;
+    notify({ type: "positive", message: "Folder created successfully", position: "top" });
+    modelValue.value = false;
+    emit("folderCreated", createdFolderId);
+    window.dispatchEvent(new CustomEvent("vault:reload"));
+  } catch (err) {
+    handleGenericAxiosError(err);
+  } finally {
+    loading.value = false;
+  }
+}
+
+function beforeShow() {
+  const vault = getVault(vaultId);
+  form.value.vaultId = vaultId;
+
+  if (folder !== undefined) {
+    form.value.parentFolderId = folder.id;
+
+    if (vault !== undefined && !vault.private) {
+      form.value.groups = folder.groups
+        .filter((group) => !group.partial)
+        .map((group) => ({
+          groupId: group.id,
+          canWrite: group.canWrite,
+        }));
+    }
+  } else if (vault !== undefined && !vault.private) {
+    form.value.groups = vault.groups
+      .filter((group) => !group.partial)
+      .map((group) => ({
+        groupId: group.id,
+        canWrite: group.canWrite,
+      }));
+  }
+
+  externalIdRules.value = [];
+
+  if (vault?.mandatoryFolderFields !== null && vault?.mandatoryFolderFields.includes(FolderField.ExternalId)) {
+    externalIdRules.value = [requiredRule];
+  }
+}
+
+function onHide() {
+  form.value = {
+    name: "",
+    externalId: null,
+    vaultId: vaultId,
+    groups: [],
+  };
+}
+</script>
+
+<template>
+  <q-dialog v-model="modelValue" @before-show="beforeShow" @hide="onHide">
+    <my-q-card>
+      <q-card-section>
+        <h6>Create a new folder</h6>
+      </q-card-section>
+      <q-card-section>
+        <my-q-form @submit.prevent="submit" class="q-gutter-sm">
+          <q-input
+            v-model="form.name"
+            autofocus
+            label="Name"
+            type="text"
+            lazy-rules="ondemand"
+            :rules="[max128CharsRule, requiredRule]"
+            filled
+            maxlength="128"
+            counter
+          />
+
+          <q-input
+            v-model="form.externalId"
+            label="External ID"
+            type="text"
+            lazy-rules="ondemand"
+            :rules="externalIdRules"
+            filled
+            maxlength="255"
+            bottom-slots
+          />
+
+          <GroupPermissionSelect v-if="!getVault(vaultId)?.private" v-model="form.groups" :loading="loading" />
+
+          <q-card-actions align="right">
+            <my-q-btn v-close-popup flat label="Cancel" />
+            <my-q-btn label="Create" type="submit" color="primary" :loading="loading" />
+          </q-card-actions>
+        </my-q-form>
+      </q-card-section>
+    </my-q-card>
+  </q-dialog>
+</template>
+
+<style scoped lang="scss">
+.q-card {
+  width: 500px;
+}
+
+.flex-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+</style>

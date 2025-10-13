@@ -1,0 +1,556 @@
+<script setup lang="ts">
+import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
+import AutoSelect from "components/AutoSelect.vue";
+import GroupsAccess from "components/Group/GroupsAccess.vue";
+import QuickCopyDropdown from "components/Password/QuickCopyDropdown.vue";
+import ThePatchSensitiveDataDialog from "components/Password/ThePatchSensitiveDataDialog.vue";
+import ThePatchPermissionsDialog from "components/ThePatchPermissionsDialog.vue";
+import UrlInput from "components/UrlInput.vue";
+import { useQuasar, type ValidationRule } from "quasar";
+import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { PasswordField } from "src/enums/PasswordField";
+import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
+import { requiredRule } from "src/functions/validation-rules/required-rule";
+import PasswordService from "src/services/PasswordService";
+import type { PatchPasswordRequest } from "src/types/Requests/Password/PatchPasswordRequest";
+import type { GetPasswordResponse } from "src/types/Responses/Password/GetPasswordResponse";
+import { encryptionService } from "src/utils/encryption";
+import { useVaultStore } from "stores/vault-store";
+import { onUnmounted, ref, watchEffect } from "vue";
+import { useRouter } from "vue-router";
+
+/* ============ PROPS ============ */
+
+const props = defineProps<{
+  passwordInfo: GetPasswordResponse;
+  vaultId: string;
+  passwordId: string;
+  hasWriteAccess: boolean;
+}>();
+
+/* ============ EMITS ============ */
+
+const emit = defineEmits<{
+  "password-updated": [passwordInfo: GetPasswordResponse];
+  "sensitive-data-updated": [];
+  "permissions-updated": [];
+}>();
+
+/* ========= LOCAL SCOPE ========= */
+
+const { notify } = useQuasar();
+const { getVault } = useVaultStore();
+const passwordAccess = usePasswordAccess();
+let unchangedPasswordInfo: GetPasswordResponse = JSON.parse(JSON.stringify(props.passwordInfo));
+const $router = useRouter();
+
+/* ============= REFS ============ */
+
+const localPasswordInfo = ref<GetPasswordResponse>(JSON.parse(JSON.stringify(props.passwordInfo)));
+const showEncryptedData = ref(false);
+const editMode = ref(false);
+const isSaving = ref(false);
+const externalIdRules = ref<ValidationRule[]>([]);
+const locationRules = ref<ValidationRule[]>([]);
+const targetRules = ref<ValidationRule[]>([]);
+const showPatchSensitiveDataDialog = ref(false);
+const showPatchPermissionsDialog = ref(false);
+const confirmDeletion = ref(false);
+let confirmTimeout: ReturnType<typeof setTimeout> | undefined = undefined;
+const loading = ref(false);
+
+const sensitiveData = ref<{
+  username: string | null;
+  password: string;
+} | null>(null);
+
+// Auto-hide timeout
+const autoHideTimeout = ref<NodeJS.Timeout | null>(null);
+const SENSITIVE_DATA_TIMEOUT = 10000; // 10 seconds
+
+/* ============ HOOKS ============ */
+
+watchEffect(() => {
+  // Update local state when props change
+  localPasswordInfo.value = JSON.parse(JSON.stringify(props.passwordInfo));
+  unchangedPasswordInfo = JSON.parse(JSON.stringify(props.passwordInfo));
+
+  // Update validation rules based on vault requirements
+  const vault = getVault(props.vaultId);
+
+  externalIdRules.value = [];
+  locationRules.value = [];
+  targetRules.value = [];
+
+  if (vault?.mandatoryPasswordFields !== null) {
+    if (vault?.mandatoryPasswordFields.includes(PasswordField.ExternalId)) {
+      externalIdRules.value = [requiredRule];
+    }
+
+    if (vault?.mandatoryPasswordFields.includes(PasswordField.Target)) {
+      targetRules.value = [requiredRule];
+    }
+
+    if (vault?.mandatoryPasswordFields.includes(PasswordField.Location)) {
+      locationRules.value = [requiredRule];
+    }
+  }
+});
+
+// Clean up timeout on component unmount
+onUnmounted(() => {
+  clearAutoHideTimeout();
+});
+
+/* =========== METHODS =========== */
+
+function clearAutoHideTimeout() {
+  if (autoHideTimeout.value) {
+    clearTimeout(autoHideTimeout.value);
+    autoHideTimeout.value = null;
+  }
+}
+
+function startAutoHideTimer() {
+  clearAutoHideTimeout();
+  autoHideTimeout.value = setTimeout(() => {
+    hideSensitiveData();
+    notify({
+      type: "info",
+      message: "Sensitive data automatically hidden for security",
+      position: "top",
+    });
+  }, SENSITIVE_DATA_TIMEOUT);
+}
+
+function hideSensitiveData() {
+  showEncryptedData.value = false;
+  sensitiveData.value = null;
+  clearAutoHideTimeout();
+}
+
+async function savePassword() {
+  isSaving.value = true;
+  const patchRequest: PatchPasswordRequest = {};
+
+  if (localPasswordInfo.value.title !== unchangedPasswordInfo.title) {
+    patchRequest.title = localPasswordInfo.value.title;
+  }
+
+  if (localPasswordInfo.value.description !== unchangedPasswordInfo.description) {
+    patchRequest.description = localPasswordInfo.value.description;
+  }
+
+  if (localPasswordInfo.value.target !== unchangedPasswordInfo.target) {
+    patchRequest.target = localPasswordInfo.value.target;
+  }
+
+  if (localPasswordInfo.value.location !== unchangedPasswordInfo.location) {
+    patchRequest.location = localPasswordInfo.value.location;
+  }
+
+  if (localPasswordInfo.value.externalId !== unchangedPasswordInfo.externalId) {
+    patchRequest.externalId = localPasswordInfo.value.externalId;
+  }
+
+  if (Object.keys(patchRequest).length === 0) {
+    onSave();
+    return;
+  }
+
+  try {
+    const res = await PasswordService.patchPassword(props.passwordId, patchRequest);
+    unchangedPasswordInfo = JSON.parse(JSON.stringify(res.data));
+    localPasswordInfo.value = JSON.parse(JSON.stringify(res.data));
+
+    emit("password-updated", res.data);
+    onSave();
+  } catch (err) {
+    handleGenericAxiosError(err);
+    onClose();
+  } finally {
+    isSaving.value = false;
+    editMode.value = false;
+  }
+}
+
+async function onVisibilityToggle() {
+  if (showEncryptedData.value) {
+    // Hide data and clear it from memory
+    hideSensitiveData();
+    return;
+  }
+
+  await passwordAccess.accessSensitiveData(props.passwordId, {
+    title: "View Sensitive Data",
+    subtitle: `Enter your password to decrypt and view the username and password for ${localPasswordInfo.value.title}`,
+    onSuccess: (data) => {
+      sensitiveData.value = data;
+      showEncryptedData.value = true;
+      // Start the auto-hide timer
+      startAutoHideTimer();
+    },
+    onError: (error) => {
+      if (error.message !== "Password confirmation cancelled") {
+        console.error("Failed to load sensitive data:", error);
+      }
+    },
+  });
+}
+
+async function copyToClipboard(text: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    notify({
+      type: "positive",
+      message: `${label} copied to clipboard`,
+      position: "top",
+    });
+  } catch {
+    notify({
+      type: "negative",
+      message: `Failed to copy ${label.toLowerCase()}`,
+      position: "top",
+    });
+  }
+}
+
+function onSave() {
+  notify({ type: "positive", message: "Password edited successfully", position: "top" });
+  editMode.value = false;
+  isSaving.value = false;
+  window.dispatchEvent(new CustomEvent("vault:reload"));
+}
+
+function onClose() {
+  editMode.value = false;
+  localPasswordInfo.value = JSON.parse(JSON.stringify(unchangedPasswordInfo));
+}
+
+async function handleDeleteClick() {
+  if (!confirmDeletion.value) {
+    confirmDeletion.value = true;
+
+    confirmTimeout = setTimeout(() => {
+      confirmDeletion.value = false;
+    }, 3000);
+    return;
+  }
+
+  confirmDeletion.value = false;
+  clearTimeout(confirmTimeout);
+
+  loading.value = true;
+
+  try {
+    await passwordAccess.executePasswordProtectedOperation(`password-${props.passwordId}`, executeDeleteWithPassword, {
+      title: "Delete Password",
+      subtitle: `Enter your password to delete the password "${localPasswordInfo.value.title}"`,
+      allowCaching: false,
+      onSuccess: () => {
+        notify({ type: "positive", message: "Password deleted successfully", position: "top" });
+        window.dispatchEvent(new CustomEvent("vault:reload"));
+        void $router.push(`/vault/${props.vaultId}`);
+      },
+      onError: (error) => {
+        console.error("Failed to delete password:", error);
+      },
+    });
+  } catch (err) {
+    handleGenericAxiosError(err);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function executeDeleteWithPassword(userPassword: string) {
+  const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+  await PasswordService.deletePassword(props.passwordId, encryptedPassword);
+}
+</script>
+
+<template>
+  <my-q-form @submit.prevent="savePassword">
+    <div class="q-mb-md row items-center q-gutter-sm">
+      <q-input
+        v-show="editMode"
+        v-model="localPasswordInfo.title"
+        lazy-rules="ondemand"
+        :rules="[requiredRule]"
+        :disable="isSaving"
+        @keyup.esc="onClose"
+        class="text-h2"
+        maxlength="255"
+      />
+      <div v-show="!editMode" class="text-h2">
+        {{ localPasswordInfo.title }}
+      </div>
+
+      <template v-if="hasWriteAccess">
+        <template v-if="!editMode">
+          <q-btn flat dense icon="edit" @click="editMode = true" />
+          <q-btn
+            flat
+            dense
+            icon="delete"
+            :loading="loading"
+            :disable="loading"
+            :color="confirmDeletion ? 'warning' : 'negative'"
+            @click="handleDeleteClick"
+          >
+            <q-tooltip :class="confirmDeletion ? 'bg-warning' : 'bg-negative'">
+              <template v-if="confirmDeletion"> Click again to confirm deletion </template>
+              <template v-else> Delete password </template>
+            </q-tooltip>
+          </q-btn>
+        </template>
+
+        <template v-else>
+          <q-btn flat icon="check" type="submit" :loading="isSaving" />
+          <q-btn flat icon="close" @click="onClose" />
+        </template>
+      </template>
+    </div>
+
+    <my-q-card flat class="relative-position">
+      <q-card-section>
+        <UrlInput
+          v-show="editMode"
+          v-model="localPasswordInfo.target"
+          filled
+          :disable="isSaving"
+          lazy-rules="ondemand"
+          :rules="targetRules"
+          maxlength="255"
+        />
+        <div v-show="!editMode">
+          <div class="text-h6">Target</div>
+          <a
+            v-if="localPasswordInfo.target != null && localPasswordInfo.target.length > 0"
+            :href="localPasswordInfo.target"
+            target="_blank"
+          >
+            {{ localPasswordInfo.target }}
+          </a>
+          <div v-else>-</div>
+        </div>
+      </q-card-section>
+
+      <q-card-section>
+        <q-input
+          v-show="editMode"
+          v-model="localPasswordInfo.externalId"
+          label="External id"
+          filled
+          lazy-rules="ondemand"
+          :rules="externalIdRules"
+          :disable="isSaving"
+          maxlength="255"
+        />
+        <div v-show="!editMode">
+          <div class="text-h6">External id</div>
+          <AutoSelect>{{ localPasswordInfo.externalId ?? "-" }}</AutoSelect>
+        </div>
+      </q-card-section>
+
+      <q-card-section>
+        <q-input
+          v-show="editMode"
+          v-model="localPasswordInfo.location"
+          label="Location"
+          filled
+          lazy-rules="ondemand"
+          :rules="locationRules"
+          :disable="isSaving"
+          maxlength="255"
+        />
+        <div v-show="!editMode">
+          <div class="text-h6">Location</div>
+          <div>{{ localPasswordInfo.location ?? "-" }}</div>
+        </div>
+      </q-card-section>
+
+      <q-card-section>
+        <q-editor
+          v-if="hasWriteAccess && editMode"
+          :model-value="localPasswordInfo.description ?? ''"
+          placeholder="Add a description"
+          :disable="isSaving"
+          :toolbar="[
+            [
+              {
+                label: $q.lang.editor.formatting,
+                icon: $q.iconSet.editor.formatting,
+                list: 'no-icons',
+                options: ['p', 'h4', 'h5', 'h6', 'code'],
+              },
+            ],
+            ['unordered', 'ordered'],
+            ['bold', 'italic', 'strike', 'underline'],
+            ['undo', 'redo'],
+          ]"
+          class="q-mb-lg"
+          @update:model-value="localPasswordInfo.description = $event"
+        />
+        <div v-show="!editMode" class="description-wrapper">
+          <div class="row">
+            <div class="description-header">Description</div>
+          </div>
+          <div
+            v-if="localPasswordInfo.description"
+            v-html="localPasswordInfo.description"
+            class="description-content q-pa-sm"
+          />
+          <div v-else class="description-content q-pa-sm text-italic text-grey-6">No description</div>
+        </div>
+      </q-card-section>
+
+      <q-card-section v-show="!editMode">
+        <div class="row items-center">
+          <div class="text-h6 q-mr-sm">Encrypted data</div>
+          <q-btn
+            v-show="!passwordAccess.isLoadingSensitiveData.value"
+            dense
+            flat
+            round
+            :icon="showEncryptedData ? 'visibility_off' : 'visibility'"
+            :aria-label="showEncryptedData ? 'Hide Encrypted Data' : 'Show Encrypted Data'"
+            :disable="editMode"
+            class="q-mr-sm"
+            @click="onVisibilityToggle"
+          >
+            <q-tooltip>View sensitive data</q-tooltip>
+          </q-btn>
+          <q-spinner v-show="passwordAccess.isLoadingSensitiveData.value" size="sm" class="q-mr-sm" />
+          <q-btn flat dense round icon="edit" class="q-mr-sm" @click="showPatchSensitiveDataDialog = true">
+            <q-tooltip>Edit sensitive data</q-tooltip>
+          </q-btn>
+          <QuickCopyDropdown :password-id="passwordId" :password-title="localPasswordInfo.title" />
+        </div>
+
+        <div v-if="showEncryptedData && sensitiveData" class="q-mt-md q-gutter-y-md">
+          <div v-if="sensitiveData.username">
+            <div class="text-subtitle2 q-mb-xs">Username</div>
+            <q-input :model-value="sensitiveData.username" readonly filled dense>
+              <template v-slot:prepend>
+                <q-btn
+                  flat
+                  round
+                  dense
+                  icon="content_copy"
+                  @click="copyToClipboard(sensitiveData.username!, 'Username')"
+                >
+                  <q-tooltip>Copy username</q-tooltip>
+                </q-btn>
+              </template>
+            </q-input>
+          </div>
+
+          <div v-if="sensitiveData.password">
+            <div class="text-subtitle2 q-mb-xs">Password</div>
+            <q-input :model-value="sensitiveData.password" type="password" readonly filled dense>
+              <template v-slot:prepend>
+                <q-btn
+                  flat
+                  round
+                  dense
+                  icon="content_copy"
+                  @click="copyToClipboard(sensitiveData.password!, 'Password')"
+                >
+                  <q-tooltip>Copy password</q-tooltip>
+                </q-btn>
+              </template>
+            </q-input>
+          </div>
+
+          <div class="text-caption row text-grey-6 q-mt-md items-center">
+            <q-icon name="info" class="q-mr-xs" />
+            Sensitive data will automatically be hidden after 10 seconds for security.
+          </div>
+        </div>
+      </q-card-section>
+
+      <template v-if="!editMode">
+        <GroupsAccess
+          v-if="!getVault(props.vaultId)?.private"
+          :groups="passwordInfo.groups"
+          :editable="hasWriteAccess"
+          edit-label="Edit permissions"
+          class="q-ma-sm absolute-top-right"
+          @edit-requested="showPatchPermissionsDialog = true"
+        />
+        <div class="text-grey-7 text-right absolute-bottom-right q-ma-sm">
+          <span>
+            {{ localPasswordInfo.createdBy }} created this entry
+            <q-tooltip>{{ localPasswordInfo.createdAt }}</q-tooltip>
+          </span>
+        </div>
+      </template>
+    </my-q-card>
+  </my-q-form>
+
+  <ThePatchPermissionsDialog
+    v-model="showPatchPermissionsDialog"
+    entity-type="password"
+    :entity-id="passwordId"
+    :entity-title="passwordInfo.title"
+    :initial-groups="passwordInfo.groups"
+    @permissions-updated="emit('permissions-updated')"
+  />
+
+  <PasswordConfirmationDialog
+    v-model="passwordAccess.isDialogOpen.value"
+    :title="passwordAccess.dialogTitle.value"
+    :subtitle="passwordAccess.dialogSubtitle.value"
+    :is-loading="passwordAccess.isLoading.value"
+    :allow-caching="passwordAccess.dialogAllowCaching.value"
+    @password-entered="passwordAccess.handlePasswordEntered"
+    @cancel-password-request="loading = false"
+  />
+
+  <ThePatchSensitiveDataDialog
+    v-model="showPatchSensitiveDataDialog"
+    :password-id="passwordId"
+    :password-title="passwordInfo.title"
+    @sensitive-data-updated="emit('sensitive-data-updated')"
+  />
+</template>
+
+<style scoped lang="scss">
+.description-wrapper {
+  border: 1px solid $grey-7;
+
+  .description-header {
+    margin-top: -8px;
+    margin-left: -12px;
+    padding: 4px 8px 4px 28px;
+    position: relative;
+    border-radius: 3px 5px 5px 0;
+    background: var(--q-accent);
+    font-size: 18px;
+    color: white;
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: 0;
+      width: 0;
+      height: 0;
+      border: 0 solid transparent;
+      border-top: 9px solid #61186e;
+      border-left-width: 11px;
+    }
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .description-wrapper .description-header {
+    color: black;
+
+    &::after {
+      border-top: 9px solid #41a697;
+    }
+  }
+}
+</style>

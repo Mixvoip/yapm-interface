@@ -1,0 +1,361 @@
+<script setup lang="ts">
+import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
+import GroupsAccess from "components/Group/GroupsAccess.vue";
+import ThePatchPermissionsDialog from "components/ThePatchPermissionsDialog.vue";
+import { folderFieldOptions, passwordFieldOptions } from "components/Vault/mandatory-field-options";
+import ThePatchIconDialog from "components/Vault/ThePatchIconDialog.vue";
+import { storeToRefs } from "pinia";
+import { useQuasar } from "quasar";
+import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
+import { max128CharsRule } from "src/functions/validation-rules/max-128-chars-rule";
+import { requiredRule } from "src/functions/validation-rules/required-rule";
+import VaultService from "src/services/VaultService";
+import type { PatchVaultRequest } from "src/types/Requests/Vault/PatchVaultRequest";
+import type { GetVaultResponse } from "src/types/Responses/Vault/GetVaultResponse";
+import type { PatchVaultResponse } from "src/types/Responses/Vault/PatchVaultResponse";
+import { encryptionService } from "src/utils/encryption";
+import { useAuthStore } from "stores/auth-store";
+import { ref, watchEffect } from "vue";
+import { useRouter } from "vue-router";
+
+/* ============ PROPS ============ */
+
+const props = defineProps<{
+  vaultInfo: GetVaultResponse;
+  hasWriteAccess: boolean;
+}>();
+
+/* ============ EMITS ============ */
+
+const emit = defineEmits<{
+  "vault-updated": [vault: GetVaultResponse];
+  "permissions-updated": [];
+  "icon-updated": [];
+}>();
+
+/* ========= LOCAL SCOPE ========= */
+
+const { notify } = useQuasar();
+let unchangedVaultInfo: GetVaultResponse = JSON.parse(JSON.stringify(props.vaultInfo));
+const passwordAccess = usePasswordAccess();
+const $router = useRouter();
+const { isAdmin } = storeToRefs(useAuthStore());
+
+/* ============= REFS ============ */
+
+const localVaultInfo = ref<GetVaultResponse>(JSON.parse(JSON.stringify(props.vaultInfo)));
+const editMode = ref(false);
+const isSaving = ref(false);
+const showPatchPermissionsDialog = ref(false);
+const showPatchIconDialog = ref(false);
+const confirmDeletion = ref(false);
+let confirmTimeout: ReturnType<typeof setTimeout> | undefined = undefined;
+const loading = ref(false);
+
+/* ============ HOOKS ============ */
+
+watchEffect(() => {
+  localVaultInfo.value = JSON.parse(JSON.stringify(props.vaultInfo));
+  unchangedVaultInfo = JSON.parse(JSON.stringify(props.vaultInfo));
+});
+
+/* =========== METHODS =========== */
+
+async function saveVault() {
+  isSaving.value = true;
+  const patchRequest: PatchVaultRequest = {};
+
+  if (localVaultInfo.value.name !== unchangedVaultInfo.name) {
+    patchRequest.name = localVaultInfo.value.name;
+  }
+
+  if (!arraysEqual(localVaultInfo.value.mandatoryFolderFields, unchangedVaultInfo.mandatoryFolderFields)) {
+    patchRequest.mandatoryFolderFields = localVaultInfo.value.mandatoryFolderFields;
+  }
+
+  if (!arraysEqual(localVaultInfo.value.mandatoryPasswordFields, unchangedVaultInfo.mandatoryPasswordFields)) {
+    patchRequest.mandatoryPasswordFields = localVaultInfo.value.mandatoryPasswordFields;
+  }
+
+  if (localVaultInfo.value.allowPasswordsAtRoot !== unchangedVaultInfo.allowPasswordsAtRoot) {
+    patchRequest.allowPasswordsAtRoot = localVaultInfo.value.allowPasswordsAtRoot;
+  }
+
+  if (Object.keys(patchRequest).length === 0) {
+    onSave();
+    return;
+  }
+
+  try {
+    const res = await VaultService.patchVault(props.vaultInfo.id, patchRequest);
+    unchangedVaultInfo = JSON.parse(JSON.stringify(res.data));
+    localVaultInfo.value = JSON.parse(JSON.stringify(res.data));
+
+    emit("vault-updated", res.data);
+    onSave();
+  } catch (err) {
+    handleGenericAxiosError(err);
+    onClose();
+  } finally {
+    isSaving.value = false;
+    editMode.value = false;
+  }
+}
+
+function arraysEqual(a: string[] | null, b: string[] | null): boolean {
+  if (a === null && b === null) {
+    return true;
+  }
+  if (a === null || b === null) {
+    return false;
+  }
+  if (a.length !== b.length) {
+    return false;
+  }
+
+  const sortedA = [...a].sort();
+  const sortedB = [...b].sort();
+
+  for (let i = 0; i < sortedA.length; i++) {
+    if (sortedA[i] !== sortedB[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function onSave() {
+  notify({ type: "positive", message: "Vault edited successfully", position: "top" });
+  editMode.value = false;
+  isSaving.value = false;
+  window.dispatchEvent(new CustomEvent("vault:reload"));
+}
+
+function onClose() {
+  editMode.value = false;
+  localVaultInfo.value = JSON.parse(JSON.stringify(unchangedVaultInfo));
+}
+
+function onIconUpdated(vault: PatchVaultResponse) {
+  localVaultInfo.value = vault;
+  unchangedVaultInfo = JSON.parse(JSON.stringify(vault));
+  emit("icon-updated");
+  window.dispatchEvent(new CustomEvent("vault:reload"));
+}
+
+async function handleDeleteClick() {
+  if (!confirmDeletion.value) {
+    confirmDeletion.value = true;
+
+    confirmTimeout = setTimeout(() => {
+      confirmDeletion.value = false;
+    }, 3000);
+    return;
+  }
+
+  confirmDeletion.value = false;
+  clearTimeout(confirmTimeout);
+
+  loading.value = true;
+
+  try {
+    await passwordAccess.executePasswordProtectedOperation(`vault-${props.vaultInfo.id}`, executeDeleteWithPassword, {
+      title: "Delete vault",
+      subtitle: `Enter your password to delete vault "${props.vaultInfo.name}"`,
+      allowCaching: false,
+      onSuccess: () => {
+        notify({ type: "positive", message: "Vault deleted successfully", position: "top" });
+        window.dispatchEvent(new CustomEvent("vault:reload"));
+        void $router.push("/");
+      },
+      onError: (error) => {
+        console.error("Failed to delete vault:", error);
+      },
+    });
+  } catch (err) {
+    handleGenericAxiosError(err);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function executeDeleteWithPassword(userPassword: string) {
+  const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+  await VaultService.deleteVault(props.vaultInfo.id, encryptedPassword);
+}
+</script>
+
+<template>
+  <my-q-form @submit.prevent="saveVault" @keyup.esc="onClose">
+    <div class="row q-mb-md items-center">
+      <div class="row items-center q-gutter-x-sm">
+        <q-icon :name="localVaultInfo.iconName" left class="text-h2 cursor-pointer" @click="showPatchIconDialog = true">
+          <q-tooltip>Click to edit</q-tooltip>
+        </q-icon>
+
+        <q-input
+          v-show="editMode"
+          v-model="localVaultInfo.name"
+          lazy-rules="ondemand"
+          :rules="[max128CharsRule, requiredRule]"
+          :disable="isSaving"
+          class="text-h2"
+          maxlength="128"
+          counter
+          @keyup.esc="onClose"
+        />
+
+        <div v-show="!editMode" class="text-h2">
+          {{ localVaultInfo.name }}
+        </div>
+
+        <template v-if="hasWriteAccess">
+          <template v-if="!editMode">
+            <q-btn flat dense icon="edit" @click="editMode = true" />
+            <q-btn
+              v-if="!localVaultInfo.private && isAdmin"
+              flat
+              dense
+              icon="delete"
+              :loading="loading"
+              :disable="loading"
+              :color="confirmDeletion ? 'warning' : 'negative'"
+              @click="handleDeleteClick"
+            >
+              <q-tooltip :class="confirmDeletion ? 'bg-warning' : 'bg-negative'">
+                <template v-if="confirmDeletion"> Click again to confirm deletion </template>
+                <template v-else> Delete vault </template>
+              </q-tooltip>
+            </q-btn>
+          </template>
+          <template v-else>
+            <q-btn flat icon="check" type="submit" :loading="isSaving" />
+            <q-btn flat icon="close" @click="onClose" />
+          </template>
+        </template>
+      </div>
+      <q-space />
+      <slot v-if="!editMode" name="actions" />
+    </div>
+
+    <my-q-card flat class="relative-position">
+      <q-card-section>
+        <q-select
+          v-if="editMode"
+          v-model="localVaultInfo.mandatoryFolderFields"
+          :options="folderFieldOptions"
+          multiple
+          emit-value
+          map-options
+          use-chips
+          bottom-slots
+          filled
+          label="Mandatory folder fields"
+        />
+        <div v-else>
+          <div class="text-h6">Mandatory folder fields</div>
+          <q-chip
+            v-for="field in localVaultInfo.mandatoryFolderFields"
+            :key="field"
+            outline
+            color="primary"
+            class="q-mr-sm"
+          >
+            {{ folderFieldOptions.find((option) => option.value === field)?.label || field }}
+          </q-chip>
+          <div v-if="localVaultInfo.mandatoryFolderFields === null">-</div>
+        </div>
+      </q-card-section>
+
+      <q-card-section>
+        <q-select
+          v-if="editMode"
+          v-model="localVaultInfo.mandatoryPasswordFields"
+          :options="passwordFieldOptions"
+          multiple
+          emit-value
+          map-options
+          use-chips
+          bottom-slots
+          filled
+          label="Mandatory password fields"
+        />
+        <div v-else>
+          <div class="text-h6">Mandatory password fields</div>
+          <q-chip
+            v-for="field in localVaultInfo.mandatoryPasswordFields"
+            :key="field"
+            outline
+            color="primary"
+            class="q-mr-sm"
+          >
+            {{ passwordFieldOptions.find((option) => option.value === field)?.label || field }}
+          </q-chip>
+          <div v-if="localVaultInfo.mandatoryPasswordFields === null">-</div>
+        </div>
+      </q-card-section>
+
+      <q-card-section>
+        <q-toggle
+          v-if="editMode"
+          v-model="localVaultInfo.allowPasswordsAtRoot"
+          label="Allow passwords at the root of the vault"
+        />
+        <div v-else-if="localVaultInfo.allowPasswordsAtRoot" class="row items-center">
+          <q-icon name="check" left color="positive" size="sm" />
+          Passwords are allowed at the root of the vault
+        </div>
+        <div v-else class="row items-center">
+          <q-icon name="close" left color="negative" size="sm" />
+          <span>Passwords are <strong>not</strong> allowed at the root of the vault</span>
+        </div>
+      </q-card-section>
+
+      <template v-if="!editMode">
+        <GroupsAccess
+          v-if="!localVaultInfo.private"
+          :editable="hasWriteAccess"
+          :groups="vaultInfo.groups"
+          class="q-ma-sm absolute-top-right"
+          @edit-requested="showPatchPermissionsDialog = true"
+        />
+        <div class="text-grey-7 text-right absolute-bottom-right q-ma-sm">
+          <span>
+            {{ localVaultInfo.createdBy }} created this entry
+            <q-tooltip>{{ localVaultInfo.createdAt }}</q-tooltip>
+          </span>
+        </div>
+      </template>
+    </my-q-card>
+  </my-q-form>
+
+  <ThePatchPermissionsDialog
+    v-model="showPatchPermissionsDialog"
+    entity-type="vault"
+    :entity-id="vaultInfo.id"
+    :entity-title="vaultInfo.name"
+    :initial-groups="vaultInfo.groups"
+    :show-cascade="true"
+    @permissions-updated="emit('permissions-updated')"
+  />
+
+  <ThePatchIconDialog
+    v-model="showPatchIconDialog"
+    :vault-id="localVaultInfo.id"
+    :icon-name="localVaultInfo.iconName"
+    @icon-updated="onIconUpdated"
+  />
+
+  <PasswordConfirmationDialog
+    v-model="passwordAccess.isDialogOpen.value"
+    :title="passwordAccess.dialogTitle.value"
+    :subtitle="passwordAccess.dialogSubtitle.value"
+    :is-loading="passwordAccess.isLoading.value"
+    :allow-caching="passwordAccess.dialogAllowCaching.value"
+    @password-entered="passwordAccess.handlePasswordEntered"
+    @cancel-password-request="loading = false"
+  />
+</template>
+
+<style scoped lang="scss"></style>
