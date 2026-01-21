@@ -7,4 +7,5 @@ export type PatchVaultRequest = {
   mandatoryPasswordFields?: PasswordField[] | null;
   iconName?: string;
   allowPasswordsAtRoot?: boolean;
+  description?: string | null;
 };

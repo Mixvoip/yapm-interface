@@ -23,13 +23,18 @@ const { vaultId } = defineProps<{ vaultId: string }>();
 /* ========= LOCAL SCOPE ========= */
 
 const $router = useRouter();
-const { groupIds } = storeToRefs(useAuthStore());
+const { groupIds, userId } = storeToRefs(useAuthStore());
 const hasWriteAccess = computed(() => {
   if (vaultInfo.value === null) {
     return false;
   }
 
-  return PermissionHandler.checkGroupWriteAccess(vaultInfo.value.groups, groupIds.value);
+  return PermissionHandler.checkWriteAccess(
+    vaultInfo.value.groups,
+    groupIds.value,
+    vaultInfo.value.users,
+    userId.value
+  );
 });
 
 /* ============= REFS ============ */

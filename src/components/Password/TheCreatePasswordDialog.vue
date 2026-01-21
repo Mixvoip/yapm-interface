@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import GroupPermissionSelect from "components/GroupPermissionSelect.vue";
+import PermissionSelect from "components/PermissionSelect.vue";
 import UrlInput from "components/UrlInput.vue";
 import { useQuasar, type ValidationRule } from "quasar";
 import { PasswordField } from "src/enums/PasswordField";
@@ -8,6 +8,8 @@ import { requiredRule } from "src/functions/validation-rules/required-rule";
 import PasswordService from "src/services/PasswordService";
 import type { FolderWithGroups } from "src/types/Folder/FolderWithGroups";
 import type { CreatePasswordRequest } from "src/types/Requests/Password/CreatePasswordRequest";
+import type { RequestPasswordGroupPermission } from "src/types/Requests/Password/RequestPasswordGroupPermission";
+import type { UserPermissionDto } from "src/types/Requests/User/UserPermissionDto";
 import { encryptionService } from "src/utils/encryption";
 import { useVaultStore } from "stores/vault-store";
 import { ref } from "vue";
@@ -40,6 +42,7 @@ const form = ref<CreatePasswordRequest>({
   location: null,
   vaultId: vaultId,
   groups: [],
+  userPermissions: [],
 });
 
 const loading = ref(false);
@@ -48,6 +51,8 @@ const password = ref<string | null>(null);
 const externalIdRules = ref<ValidationRule[]>([]);
 const locationRules = ref<ValidationRule[]>([]);
 const targetRules = ref<ValidationRule[]>([]);
+const groups = ref<RequestPasswordGroupPermission[]>([]);
+const userPermissions = ref<UserPermissionDto[]>([]);
 
 /* ============ HOOKS ============ */
 
@@ -65,6 +70,8 @@ async function submit() {
     }
 
     form.value.encryptedPassword = await encryptionService.encryptForServer(password.value);
+    form.value.groups = groups.value;
+    form.value.userPermissions = userPermissions.value.length > 0 ? userPermissions.value : undefined;
     const res = await PasswordService.createPassword(form.value);
     const createdPasswordId = res.data.id;
     notify({ type: "positive", message: "Password created successfully", position: "top" });
@@ -86,19 +93,35 @@ function beforeShow() {
     form.value.folderId = folder.id;
 
     if (vault !== undefined && !vault.private) {
-      form.value.groups = folder.groups
+      groups.value = folder.groups
         .filter((group) => !group.partial)
         .map((group) => ({
           groupId: group.id,
           canWrite: group.canWrite,
         }));
+
+      // Inherit user permissions from folder
+      userPermissions.value = (folder.users ?? [])
+        .filter((user) => !user.partial)
+        .map((user) => ({
+          userId: user.id,
+          canWrite: user.canWrite,
+        }));
     }
   } else if (vault !== undefined && !vault.private) {
-    form.value.groups = vault.groups
+    groups.value = vault.groups
       .filter((group) => !group.partial)
       .map((group) => ({
         groupId: group.id,
         canWrite: group.canWrite,
+      }));
+
+    // Inherit user permissions from vault
+    userPermissions.value = (vault.users ?? [])
+      .filter((user) => !user.partial)
+      .map((user) => ({
+        userId: user.id,
+        canWrite: user.canWrite,
       }));
   }
 
@@ -109,6 +132,10 @@ function beforeShow() {
   if (vault?.mandatoryPasswordFields !== null) {
     if (vault?.mandatoryPasswordFields.includes(PasswordField.ExternalId)) {
       externalIdRules.value = [requiredRule];
+      // Prefill from parent folder if available
+      if (folder?.externalId !== undefined && folder.externalId !== null) {
+        form.value.externalId = folder.externalId;
+      }
     }
 
     if (vault?.mandatoryPasswordFields.includes(PasswordField.Target)) {
@@ -131,10 +158,13 @@ function onHide() {
     location: null,
     vaultId: vaultId,
     groups: [],
+    userPermissions: [],
   };
 
   password.value = null;
   username.value = null;
+  groups.value = [];
+  userPermissions.value = [];
 }
 </script>
 
@@ -218,10 +248,13 @@ function onHide() {
               />
             </div>
 
-            <GroupPermissionSelect
+            <PermissionSelect
               v-if="!getVault(vaultId)?.private"
-              v-model="form.groups"
+              v-model:groups="groups"
+              v-model:users="userPermissions"
               :loading="loading"
+              require-at-least-one-group-or-user
+              require-at-least-one-write
               class="col-12"
             />
           </div>

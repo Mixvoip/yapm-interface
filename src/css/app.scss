@@ -80,6 +80,43 @@ $scrollBarColor: #5EEAD4FF;
 	}
 }
 
+.description-wrapper {
+	border: 1px solid $grey-7;
+
+	.description-header {
+		margin-top: -8px;
+		margin-left: -12px;
+		padding: 4px 8px 4px 28px;
+		position: relative;
+		border-radius: 3px 5px 5px 0;
+		background: var(--q-accent);
+		font-size: 18px;
+		color: white;
+
+		&::after {
+			content: "";
+			position: absolute;
+			top: 100%;
+			left: 0;
+			width: 0;
+			height: 0;
+			border: 0 solid transparent;
+			border-top: 9px solid #61186E;
+			border-left-width: 11px;
+		}
+	}
+}
+
+@media (prefers-color-scheme: dark) {
+	.description-wrapper .description-header {
+		color: black;
+
+		&::after {
+			border-top: 9px solid #41A697;
+		}
+	}
+}
+
 @media (prefers-color-scheme: light) {
 	.q-field--filled .q-chip {
 		background-color: $grey-5;

@@ -37,6 +37,7 @@ interface TreeItem {
   depth: number;
   expanded: boolean;
   hasChildren: boolean;
+  iconName?: string | null;
 }
 
 const { loadVaults } = useVaultStore();
@@ -116,6 +117,7 @@ function toTreeItem(
     depth,
     expanded: false,
     hasChildren: type === "folder",
+    iconName: isFolderStructure(item) ? item.iconName : null,
   };
 }
 
@@ -295,8 +297,13 @@ function onResourceCreated(id: string, type: "folder" | "password") {
         :style="{ paddingLeft: `${item.depth * 20 + 8}px` }"
         @click="onClick(item)"
       >
-        <q-icon v-if="item.type === 'folder' && item.expanded" name="folder_open" size="sm" class="q-mr-sm" />
-        <q-icon v-else-if="item.type === 'folder'" name="folder" size="sm" class="q-mr-sm" />
+        <q-icon
+          v-if="item.type === 'folder' && item.expanded && item.iconName === 'folder'"
+          name="folder_open"
+          size="sm"
+          class="q-mr-sm"
+        />
+        <q-icon v-else-if="item.type === 'folder'" :name="item.iconName" size="sm" class="q-mr-sm" />
         <q-icon v-else name="vpn_key" size="sm" class="q-mr-sm" />
         <span class="tree-label">
           {{ item.label }}

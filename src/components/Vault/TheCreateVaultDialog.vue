@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import GroupPermissionSelect from "components/GroupPermissionSelect.vue";
 import IconPicker from "components/IconPicker.vue";
+import PermissionSelect from "components/PermissionSelect.vue";
 import { folderFieldOptions, passwordFieldOptions } from "components/Vault/mandatory-field-options";
 import { useQuasar } from "quasar";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import { max128CharsRule } from "src/functions/validation-rules/max-128-chars-rule";
 import { requiredRule } from "src/functions/validation-rules/required-rule";
 import VaultService from "src/services/VaultService";
+import type { UserPermissionDto } from "src/types/Requests/User/UserPermissionDto";
 import type { CreateVaultRequest } from "src/types/Requests/Vault/CreateVaultRequest";
+import type { RequestCreateVaultGroupPermission } from "src/types/Requests/Vault/RequestCreateVaultGroupPermission";
 import { ref } from "vue";
 
 /* ============ PROPS ============ */
@@ -30,10 +32,14 @@ const form = ref<CreateVaultRequest>({
   mandatoryFolderFields: [],
   mandatoryPasswordFields: [],
   iconName: "folder",
+  description: null,
   allowPasswordsAtRoot: true,
+  userPermissions: [],
 });
 
 const loading = ref(false);
+const groups = ref<RequestCreateVaultGroupPermission[]>([]);
+const userPermissions = ref<UserPermissionDto[]>([]);
 
 /* ============ HOOKS ============ */
 
@@ -43,6 +49,8 @@ async function submit() {
   loading.value = true;
 
   try {
+    form.value.groups = groups.value.length > 0 ? groups.value : undefined;
+    form.value.userPermissions = userPermissions.value.length > 0 ? userPermissions.value : undefined;
     const res = await VaultService.createVault(form.value);
     const createdVaultId = res.data.id;
 
@@ -68,8 +76,12 @@ function onHide() {
     mandatoryFolderFields: [],
     mandatoryPasswordFields: [],
     iconName: "folder",
+    description: null,
     allowPasswordsAtRoot: true,
+    userPermissions: [],
   };
+  groups.value = [];
+  userPermissions.value = [];
 }
 </script>
 
@@ -93,6 +105,8 @@ function onHide() {
             filled
             counter
           />
+
+          <IconPicker v-model="form.iconName" />
 
           <q-select
             v-model="form.mandatoryPasswordFields"
@@ -118,12 +132,22 @@ function onHide() {
             label="Mandatory folder fields"
           />
 
-          <IconPicker v-model="form.iconName" class="q-mb-lg" />
+          <q-editor
+            :model-value="form.description ?? ''"
+            placeholder="Add a description"
+            class="q-mb-lg"
+            @update:model-value="form.description = $event"
+          />
 
-          <GroupPermissionSelect v-model="form.groups" require-at-least-one-group require-at-least-one-write />
+          <PermissionSelect
+            v-model:groups="groups"
+            v-model:users="userPermissions"
+            entity-type="vault"
+            require-at-least-one-write
+            require-at-least-two-users-if-no-groups
+          />
 
           <q-toggle v-model="form.allowPasswordsAtRoot" label="Allow passwords at the root of the vault" />
-
           <q-card-actions align="right">
             <my-q-btn v-close-popup flat label="Cancel" />
             <my-q-btn label="Create" type="submit" color="primary" :loading="loading" />
@@ -136,6 +160,6 @@ function onHide() {
 
 <style scoped lang="scss">
 .q-card {
-  width: 500px;
+  width: 900px;
 }
 </style>

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
+import FolderService from "src/services/FolderService";
 import PasswordService from "src/services/PasswordService";
+import type { FolderForSearch } from "src/types/Folder/FolderForSearch";
 import type { PasswordForSearch } from "src/types/Password/PasswordForSearch";
-import type { SearchRequest } from "src/types/Requests/Password/SearchRequest";
+import type { SearchRequest } from "src/types/Requests/SearchRequest";
 import { useVaultStore } from "stores/vault-store";
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -20,14 +22,22 @@ const limit = 50;
 
 /* ============= REFS ============ */
 const search = ref("");
-const allVaults = ref(true);
-const isLoading = ref(false);
-const results = ref<PasswordForSearch[]>([]);
-const selectedIndex = ref(0);
+const allVaults = ref(false);
+const isPasswordsLoading = ref(false);
+const isFoldersLoading = ref(false);
+const passwordResults = ref<PasswordForSearch[]>([]);
+const folderResults = ref<FolderForSearch[]>([]);
+const selectedPasswordIndex = ref(0);
+const selectedFolderIndex = ref(0);
+const activeTab = ref<"passwords" | "folders">("passwords");
+const passwordScroll = ref<HTMLElement | null>(null);
+const folderScroll = ref<HTMLElement | null>(null);
 
 // Pagination state
-const hasApiError = ref(false);
-const nextPageUrl = ref<string | null>(null);
+const hasPasswordsApiError = ref(false);
+const hasFoldersApiError = ref(false);
+const passwordsNextPageUrl = ref<string | null>(null);
+const foldersNextPageUrl = ref<string | null>(null);
 
 /* ============ COMPUTED ============ */
 const currentVaultId = computed(() => {
@@ -49,6 +59,44 @@ const currentVaultName = computed(() => {
   return "current vault";
 });
 
+const currentVaultIcon = computed(() => {
+  if (currentVaultId.value) {
+    const vault = getVault(currentVaultId.value);
+    return vault?.iconName ?? "folder";
+  }
+
+  return "folder";
+});
+
+const currentResults = computed(() => {
+  return activeTab.value === "passwords" ? passwordResults.value : folderResults.value;
+});
+
+const isCurrentTabLoading = computed(() => {
+  return activeTab.value === "passwords" ? isPasswordsLoading.value : isFoldersLoading.value;
+});
+
+const hasCurrentTabError = computed(() => {
+  return activeTab.value === "passwords" ? hasPasswordsApiError.value : hasFoldersApiError.value;
+});
+
+const currentNextPageUrl = computed(() => {
+  return activeTab.value === "passwords" ? passwordsNextPageUrl.value : foldersNextPageUrl.value;
+});
+
+const selectedIndex = computed({
+  get() {
+    return activeTab.value === "passwords" ? selectedPasswordIndex.value : selectedFolderIndex.value;
+  },
+  set(val: number) {
+    if (activeTab.value === "passwords") {
+      selectedPasswordIndex.value = val;
+    } else {
+      selectedFolderIndex.value = val;
+    }
+  },
+});
+
 /* ============ HOOKS ============ */
 onMounted(() => {
   window.addEventListener("keydown", handleGlobalKeyboard);
@@ -66,10 +114,14 @@ onUnmounted(() => {
 function onDialogHide() {
   // Reset state when closing
   search.value = "";
-  results.value = [];
+  passwordResults.value = [];
+  folderResults.value = [];
   selectedIndex.value = 0;
-  hasApiError.value = false;
-  nextPageUrl.value = null;
+  hasPasswordsApiError.value = false;
+  hasFoldersApiError.value = false;
+  passwordsNextPageUrl.value = null;
+  foldersNextPageUrl.value = null;
+  allVaults.value = false;
 }
 
 async function triggerExternalSearch() {
@@ -92,17 +144,34 @@ function handleGlobalKeyboard(event: KeyboardEvent) {
     event.preventDefault();
     isOpen.value = true;
   }
+
+  // Cycle tabs when the palette is open
+  if (isOpen.value && event.key === "Tab") {
+    event.preventDefault();
+    if (activeTab.value === "passwords") {
+      onTabChange("folders");
+    } else {
+      onTabChange("passwords");
+    }
+  }
+
+  if (isOpen.value && event.key === "a" && event.altKey) {
+    event.preventDefault();
+    toggleVaultFilter();
+  }
 }
 
 function handleModalKeyboard(event: KeyboardEvent) {
   // Escape handled by q-dialog
 
-  if (results.value.length === 0) return;
+  if (currentResults.value.length === 0) {
+    return;
+  }
 
   switch (event.key) {
     case "ArrowDown":
       event.preventDefault();
-      selectedIndex.value = Math.min(selectedIndex.value + 1, results.value.length - 1);
+      selectedIndex.value = Math.min(selectedIndex.value + 1, currentResults.value.length - 1);
       scrollToSelected();
       break;
     case "ArrowUp":
@@ -112,8 +181,12 @@ function handleModalKeyboard(event: KeyboardEvent) {
       break;
     case "Enter":
       event.preventDefault();
-      if (results.value[selectedIndex.value] !== undefined) {
-        selectPassword(results.value[selectedIndex.value]!);
+      if (currentResults.value[selectedIndex.value] !== undefined) {
+        if (activeTab.value === "passwords") {
+          selectPassword(currentResults.value[selectedIndex.value]! as PasswordForSearch);
+        } else {
+          selectFolder(currentResults.value[selectedIndex.value]! as FolderForSearch);
+        }
       }
       break;
   }
@@ -121,8 +194,17 @@ function handleModalKeyboard(event: KeyboardEvent) {
 
 function scrollToSelected() {
   void nextTick(() => {
-    const element = document.querySelector(`[data-result-index="${selectedIndex.value}"]`);
-    element?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const container = activeTab.value === "passwords" ? passwordScroll.value : folderScroll.value;
+    if (container === null) {
+      return;
+    }
+
+    const element = container.querySelector(`[data-result-index="${selectedIndex.value}"]`);
+    if (element === null) {
+      return;
+    }
+
+    element.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
 }
 
@@ -130,32 +212,50 @@ function isValidSearch() {
   return search.value.trim().length > 0;
 }
 
-async function performSearch(isNewSearch = false) {
-  if (isLoading.value || (hasApiError.value && !isNewSearch)) {
-    return;
-  }
-
+function performSearch(isNewSearch = false) {
   if (!isValidSearch()) {
-    results.value = [];
+    passwordResults.value = [];
+    folderResults.value = [];
     return;
   }
 
   if (isNewSearch) {
-    hasApiError.value = false;
-    nextPageUrl.value = null;
+    hasPasswordsApiError.value = false;
+    hasFoldersApiError.value = false;
+    passwordsNextPageUrl.value = null;
+    foldersNextPageUrl.value = null;
     selectedIndex.value = 0;
-  }
 
-  if (!isNewSearch && nextPageUrl.value === null) {
+    if (activeTab.value === "passwords") {
+      void searchPasswords(isNewSearch);
+    } else {
+      void searchFolders(isNewSearch);
+    }
+
     return;
   }
 
-  isLoading.value = true;
+  if (isCurrentTabLoading.value || (hasCurrentTabError.value && !isNewSearch) || !currentNextPageUrl.value) {
+    return;
+  }
+
+  if (activeTab.value === "passwords") {
+    void searchPasswords(isNewSearch);
+  } else {
+    void searchFolders(isNewSearch);
+  }
+}
+async function searchPasswords(isNewSearch: boolean) {
+  if (isPasswordsLoading.value || hasPasswordsApiError.value) {
+    return;
+  }
+
+  isPasswordsLoading.value = true;
 
   try {
     let response;
 
-    if (isNewSearch || !nextPageUrl.value) {
+    if (isNewSearch || !passwordsNextPageUrl.value) {
       const searchRequest: SearchRequest = {
         search: search.value,
         vaultId: allVaults.value ? "" : (currentVaultId.value ?? undefined),
@@ -164,45 +264,105 @@ async function performSearch(isNewSearch = false) {
       };
       response = await PasswordService.searchPasswords(searchRequest);
     } else {
-      response = await PasswordService.searchPasswordsFromUrl(nextPageUrl.value);
+      response = await PasswordService.searchPasswordsFromUrl(passwordsNextPageUrl.value);
     }
 
     const data = response.data.data;
     const pagination = response.data.pagination;
 
-    nextPageUrl.value = pagination?.next || null;
+    passwordsNextPageUrl.value = pagination?.next || null;
 
     if (isNewSearch) {
-      results.value = data;
+      passwordResults.value = data;
     } else {
-      results.value.push(...data);
+      passwordResults.value.push(...data);
     }
 
-    hasApiError.value = false;
+    hasPasswordsApiError.value = false;
   } catch (err) {
-    hasApiError.value = true;
+    hasPasswordsApiError.value = true;
     handleGenericAxiosError(err);
   } finally {
-    isLoading.value = false;
+    isPasswordsLoading.value = false;
+  }
+}
+
+async function searchFolders(isNewSearch: boolean) {
+  if (isFoldersLoading.value || hasFoldersApiError.value) {
+    return;
+  }
+
+  isFoldersLoading.value = true;
+
+  try {
+    let response;
+
+    if (isNewSearch || !foldersNextPageUrl.value) {
+      const searchRequest = {
+        search: search.value,
+        vaultId: allVaults.value ? "" : (currentVaultId.value ?? undefined),
+        page: 1,
+        limit: limit,
+      };
+      response = await FolderService.searchFolders(searchRequest);
+    } else {
+      response = await FolderService.searchFoldersFromUrl(foldersNextPageUrl.value);
+    }
+
+    const data = response.data.data;
+    const pagination = response.data.pagination;
+
+    foldersNextPageUrl.value = pagination?.next || null;
+
+    if (isNewSearch) {
+      folderResults.value = data;
+    } else {
+      folderResults.value.push(...data);
+    }
+
+    hasFoldersApiError.value = false;
+  } catch (err) {
+    hasFoldersApiError.value = true;
+    handleGenericAxiosError(err);
+  } finally {
+    isFoldersLoading.value = false;
   }
 }
 
 function onInputChange(value: string | number | null) {
-  if (typeof value !== "string") return;
-  search.value = value;
-
-  if (value.trim().length === 0) {
-    results.value = [];
-    nextPageUrl.value = null;
-    hasApiError.value = false;
+  if (typeof value !== "string") {
     return;
   }
 
-  void performSearch(true);
+  search.value = value;
+
+  if (value.trim().length === 0) {
+    passwordResults.value = [];
+    folderResults.value = [];
+    passwordsNextPageUrl.value = null;
+    foldersNextPageUrl.value = null;
+    hasPasswordsApiError.value = false;
+    hasFoldersApiError.value = false;
+    return;
+  }
+
+  passwordResults.value = [];
+  folderResults.value = [];
+  passwordsNextPageUrl.value = null;
+  foldersNextPageUrl.value = null;
+  hasPasswordsApiError.value = false;
+  hasFoldersApiError.value = false;
+
+  performSearch(true);
 }
 
 function selectPassword(password: PasswordForSearch) {
   void $router.push(`/vault/${password.vault.id}/password/${password.id}`);
+  isOpen.value = false;
+}
+
+function selectFolder(folder: FolderForSearch) {
+  void $router.push(`/vault/${folder.vault.id}/folder/${folder.id}`);
   isOpen.value = false;
 }
 
@@ -221,19 +381,30 @@ function toggleVaultFilter() {
     void performSearch(true);
   }
 }
+
+function onTabChange(tab: "passwords" | "folders") {
+  activeTab.value = tab;
+
+  // Fetch only if the current results are empty
+  if (
+    (tab === "passwords" && passwordResults.value.length === 0 && isValidSearch()) ||
+    (tab === "folders" && folderResults.value.length === 0 && isValidSearch())
+  ) {
+    void performSearch(true);
+  }
+}
 </script>
 
 <template>
   <q-dialog
     v-model="isOpen"
     position="top"
-    @hide="onDialogHide"
-    @keydown="handleModalKeyboard"
     transition-show="jump-down"
     transition-hide="jump-up"
+    @hide="onDialogHide"
+    @keydown="handleModalKeyboard"
   >
     <q-card class="command-palette">
-      <!-- Search Input -->
       <div class="search-header">
         <q-icon name="search" size="sm" class="q-mr-sm text-grey-6" />
         <q-input
@@ -242,12 +413,27 @@ function toggleVaultFilter() {
           borderless
           flat
           type="text"
-          placeholder="Search passwords..."
+          placeholder="Search..."
           class="search-input"
           autofocus
           debounce="300"
           @update:model-value="onInputChange"
         />
+
+        <q-select
+          v-model="activeTab"
+          :options="[
+            { label: 'Passwords', value: 'passwords' },
+            { label: 'Folders', value: 'folders' },
+          ]"
+          dense
+          outlined
+          options-dense
+          emit-value
+          map-options
+          @update:model-value="onTabChange"
+        />
+
         <q-chip
           v-if="canSearchCurrentVault"
           :outline="!allVaults"
@@ -255,18 +441,18 @@ function toggleVaultFilter() {
           clickable
           size="md"
           color="primary"
-          class="vault-filter-chip q-pa-md text-on-primary"
+          class="vault-filter-chip q-pa-md text-on-primary row items-center"
+          :class="{ border: allVaults }"
           @click="toggleVaultFilter"
         >
-          <q-icon :name="allVaults ? 'public' : 'folder'" size="xs" class="q-mr-xs" />
-          {{ allVaults ? "All vaults" : currentVaultName }}
+          <q-icon :name="allVaults ? 'public' : currentVaultIcon" size="xs" class="q-mr-xs" />
+          <span class="chip-text">{{ allVaults ? "All vaults" : currentVaultName }}</span>
         </q-chip>
       </div>
 
       <q-separator />
 
-      <!-- Results -->
-      <div class="results-container" @scroll="onScroll">
+      <div v-show="activeTab === 'passwords'" class="results-container" ref="passwordScroll" @scroll="onScroll">
         <div v-if="search.length === 0" class="empty-state">
           <q-icon name="search" size="3rem" class="text-grey-4 q-mb-md" />
           <div class="text-grey-6 text-body2">Start typing to search passwords</div>
@@ -276,20 +462,19 @@ function toggleVaultFilter() {
           </div>
         </div>
 
-        <div v-else-if="isLoading && results.length === 0" class="empty-state">
+        <div v-else-if="isPasswordsLoading && passwordResults.length === 0" class="empty-state">
           <q-spinner size="md" color="primary" />
           <div class="text-grey-6 text-body2 q-mt-md">Searching...</div>
         </div>
 
-        <div v-else-if="results.length === 0 && !isLoading" class="empty-state">
+        <div v-else-if="passwordResults.length === 0 && !isPasswordsLoading" class="empty-state">
           <q-icon name="search_off" size="3rem" class="text-grey-4 q-mb-md" />
           <div class="text-grey-6 text-body2">No passwords found for "{{ search }}"</div>
-          <div v-if="!allVaults" class="text-grey-5 text-caption q-mt-xs">Searching in {{ currentVaultName }}</div>
         </div>
 
         <div v-else class="results-list">
           <div
-            v-for="(result, index) in results"
+            v-for="(result, index) in passwordResults"
             :key="result.id"
             :data-result-index="index"
             class="result-item"
@@ -320,7 +505,64 @@ function toggleVaultFilter() {
             </div>
           </div>
 
-          <div v-if="isLoading" class="loading-more">
+          <div v-if="isPasswordsLoading" class="loading-more">
+            <q-spinner size="sm" />
+            <span class="q-ml-sm text-grey-6 text-caption">Loading more...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Folder results container -->
+      <div v-show="activeTab === 'folders'" class="results-container" ref="folderScroll" @scroll="onScroll">
+        <div v-if="search.length === 0" class="empty-state">
+          <q-icon name="search" size="3rem" class="text-grey-4 q-mb-md" />
+          <div class="text-grey-6 text-body2">Start typing to search folders</div>
+          <div class="text-grey-5 text-caption q-mt-xs">
+            Use <kbd class="kbd-tag">↑</kbd> <kbd class="kbd-tag">↓</kbd> to navigate,
+            <kbd class="kbd-tag">Enter</kbd> to select
+          </div>
+        </div>
+
+        <div v-else-if="isFoldersLoading && folderResults.length === 0" class="empty-state">
+          <q-spinner size="md" color="primary" />
+          <div class="text-grey-6 text-body2 q-mt-md">Searching...</div>
+        </div>
+
+        <div v-else-if="folderResults.length === 0 && !isFoldersLoading" class="empty-state">
+          <q-icon name="search_off" size="3rem" class="text-grey-4 q-mb-md" />
+          <div class="text-grey-6 text-body2">No folders found for "{{ search }}"</div>
+        </div>
+
+        <div v-else class="results-list">
+          <div
+            v-for="(result, index) in folderResults"
+            :key="result.id"
+            :data-result-index="index"
+            class="result-item"
+            :class="{ 'result-item-selected': index === selectedIndex }"
+            @click="selectFolder(result)"
+            @mouseenter="selectedIndex = index"
+          >
+            <div class="result-main">
+              <div class="result-title">{{ result.name }}</div>
+              <div class="result-meta">
+                <span v-if="result.externalId" class="meta-item">
+                  <q-icon name="tag" size="xs" />
+                  {{ result.externalId }}
+                </span>
+                <span>
+                  <q-icon :name="result.iconName" size="xs" />
+                  {{ result.vault.name }}
+                  <span v-if="result.folder">> {{ result.folder.name }}</span>
+                </span>
+              </div>
+            </div>
+            <div class="result-action">
+              <kbd class="kbd-tag" v-if="index === selectedIndex">↵</kbd>
+            </div>
+          </div>
+
+          <div v-if="isFoldersLoading" class="loading-more">
             <q-spinner size="sm" />
             <span class="q-ml-sm text-grey-6 text-caption">Loading more...</span>
           </div>
@@ -334,6 +576,10 @@ function toggleVaultFilter() {
           <span class="hint-item"> <kbd class="kbd-tag">↑↓</kbd> Navigate </span>
           <span class="hint-item"> <kbd class="kbd-tag">Enter</kbd> Select </span>
           <span class="hint-item"> <kbd class="kbd-tag">ESC</kbd> Close </span>
+          <span class="hint-item"> <kbd class="kbd-tag">Tab</kbd> Switch source </span>
+          <span v-if="canSearchCurrentVault" class="hint-item">
+            <kbd class="kbd-tag">Alt + A</kbd> Toggle all vaults
+          </span>
         </div>
       </div>
     </q-card>
@@ -341,6 +587,21 @@ function toggleVaultFilter() {
 </template>
 
 <style scoped lang="scss">
+.q-select {
+  width: 140px;
+}
+
+.q-chip {
+  width: 120px;
+  &.border {
+    border: 1px solid var(--q-primary);
+  }
+  .chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
 .command-palette {
   width: 640px;
   max-width: 90vw;
@@ -366,10 +627,6 @@ function toggleVaultFilter() {
   &::placeholder {
     color: #9e9e9e;
   }
-}
-
-.vault-filter-chip {
-  margin: 0;
 }
 
 .kbd-hint {

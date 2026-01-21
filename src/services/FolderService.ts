@@ -5,6 +5,7 @@ import type { PasswordWithGroups } from "src/types/Password/PasswordWithGroups";
 import type { CreateFolderRequest } from "src/types/Requests/Folder/CreateFolderRequest";
 import type { PatchFolderPermissionsRequest } from "src/types/Requests/Folder/PatchFolderPermissionsRequest";
 import type { PatchFolderRequest } from "src/types/Requests/Folder/PatchFolderRequest";
+import type { SearchRequest } from "src/types/Requests/SearchRequest";
 import type { ChangelogSummaryResponse } from "src/types/Responses/Changelog/ChangelogSummaryResponse";
 import type { GetChangelogResponse } from "src/types/Responses/Changelog/GetChangelogResponse";
 import type { CreateFolderResponse } from "src/types/Responses/Folder/CreateFolderResponse";
@@ -12,6 +13,7 @@ import type { GetFolderResponse } from "src/types/Responses/Folder/GetFolderResp
 import type { GetStructureResponse } from "src/types/Responses/Folder/GetStructureResponse";
 import type { PatchFolderPermissionsResponse } from "src/types/Responses/Folder/PatchFolderPermissionsResponse";
 import type { PatchFolderResponse } from "src/types/Responses/Folder/PatchFolderResponse";
+import type { SearchResponse } from "src/types/Responses/Folder/SearchResponse";
 
 export default class FolderService {
   static #baseUrl = "/folders";
@@ -69,5 +71,13 @@ export default class FolderService {
     type D = ClientEncryptedData;
 
     return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, data);
+  }
+
+  static searchFolders(searchRequest: SearchRequest): Promise<AxiosResponse<SearchResponse>> {
+    return api.get<SearchResponse>(`${this.#baseUrl}/search`, { params: searchRequest });
+  }
+
+  static searchFoldersFromUrl(url: string): Promise<AxiosResponse<SearchResponse>> {
+    return api.get<SearchResponse>(url);
   }
 }

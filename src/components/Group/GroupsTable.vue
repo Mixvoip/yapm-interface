@@ -75,7 +75,7 @@ async function loadGroups(search = "") {
     hide-pagination
     :rows-per-page-options="[0]"
     table-class="q-table-sticky-headers"
-    table-style="max-height: 780px"
+    table-style="max-height: 80vh"
     loading-label="Loading groups ..."
     no-data-label="No groups found"
     class="q-ma-md"

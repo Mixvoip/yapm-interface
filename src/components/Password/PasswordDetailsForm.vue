@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
 import AutoSelect from "components/AutoSelect.vue";
-import GroupsAccess from "components/Group/GroupsAccess.vue";
 import QuickCopyDropdown from "components/Password/QuickCopyDropdown.vue";
+import TheMovePasswordDialog from "components/Password/TheMovePasswordDialog.vue";
 import ThePatchSensitiveDataDialog from "components/Password/ThePatchSensitiveDataDialog.vue";
+import PermissionsAccess from "components/Permissions/PermissionsAccess.vue";
 import ThePatchPermissionsDialog from "components/ThePatchPermissionsDialog.vue";
 import UrlInput from "components/UrlInput.vue";
 import { useQuasar, type ValidationRule } from "quasar";
@@ -55,6 +56,7 @@ const locationRules = ref<ValidationRule[]>([]);
 const targetRules = ref<ValidationRule[]>([]);
 const showPatchSensitiveDataDialog = ref(false);
 const showPatchPermissionsDialog = ref(false);
+const showMovePasswordDialog = ref(false);
 const confirmDeletion = ref(false);
 let confirmTimeout: ReturnType<typeof setTimeout> | undefined = undefined;
 const loading = ref(false);
@@ -227,6 +229,18 @@ function onClose() {
   localPasswordInfo.value = JSON.parse(JSON.stringify(unchangedPasswordInfo));
 }
 
+async function onPasswordMoved() {
+  // Reload password data to reflect the new folder location
+  try {
+    const response = await PasswordService.getPassword(props.passwordId);
+    localPasswordInfo.value = JSON.parse(JSON.stringify(response.data));
+    unchangedPasswordInfo = JSON.parse(JSON.stringify(response.data));
+    emit("password-updated", response.data);
+  } catch (err) {
+    handleGenericAxiosError(err);
+  }
+}
+
 async function handleDeleteClick() {
   if (!confirmDeletion.value) {
     confirmDeletion.value = true;
@@ -267,6 +281,14 @@ async function executeDeleteWithPassword(userPassword: string) {
   const encryptedPassword = await encryptionService.encryptForServer(userPassword);
   await PasswordService.deletePassword(props.passwordId, encryptedPassword);
 }
+
+function onUpdateDescription(value: string) {
+  if (value === "<br>") {
+    value = "";
+  }
+
+  localPasswordInfo.value.description = value;
+}
 </script>
 
 <template>
@@ -303,6 +325,7 @@ async function executeDeleteWithPassword(userPassword: string) {
               <template v-else> Delete password </template>
             </q-tooltip>
           </q-btn>
+          <q-btn flat dense icon="drive_file_move" @click="showMovePasswordDialog = true" />
         </template>
 
         <template v-else>
@@ -390,7 +413,7 @@ async function executeDeleteWithPassword(userPassword: string) {
             ['undo', 'redo'],
           ]"
           class="q-mb-lg"
-          @update:model-value="localPasswordInfo.description = $event"
+          @update:model-value="onUpdateDescription"
         />
         <div v-show="!editMode" class="description-wrapper">
           <div class="row">
@@ -471,9 +494,10 @@ async function executeDeleteWithPassword(userPassword: string) {
       </q-card-section>
 
       <template v-if="!editMode">
-        <GroupsAccess
+        <PermissionsAccess
           v-if="!getVault(props.vaultId)?.private"
           :groups="passwordInfo.groups"
+          :users="passwordInfo.users"
           :editable="hasWriteAccess"
           edit-label="Edit permissions"
           class="q-ma-sm absolute-top-right"
@@ -495,6 +519,7 @@ async function executeDeleteWithPassword(userPassword: string) {
     :entity-id="passwordId"
     :entity-title="passwordInfo.title"
     :initial-groups="passwordInfo.groups"
+    :initial-users="passwordInfo.users"
     @permissions-updated="emit('permissions-updated')"
   />
 
@@ -514,43 +539,15 @@ async function executeDeleteWithPassword(userPassword: string) {
     :password-title="passwordInfo.title"
     @sensitive-data-updated="emit('sensitive-data-updated')"
   />
+
+  <TheMovePasswordDialog
+    v-model="showMovePasswordDialog"
+    :password-id="passwordId"
+    :password-title="passwordInfo.title"
+    :vault-id="vaultId"
+    :folder-id="passwordInfo.folder?.id"
+    @moved="onPasswordMoved"
+  />
 </template>
 
-<style scoped lang="scss">
-.description-wrapper {
-  border: 1px solid $grey-7;
-
-  .description-header {
-    margin-top: -8px;
-    margin-left: -12px;
-    padding: 4px 8px 4px 28px;
-    position: relative;
-    border-radius: 3px 5px 5px 0;
-    background: var(--q-accent);
-    font-size: 18px;
-    color: white;
-
-    &::after {
-      content: "";
-      position: absolute;
-      top: 100%;
-      left: 0;
-      width: 0;
-      height: 0;
-      border: 0 solid transparent;
-      border-top: 9px solid #61186e;
-      border-left-width: 11px;
-    }
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .description-wrapper .description-header {
-    color: black;
-
-    &::after {
-      border-top: 9px solid #41a697;
-    }
-  }
-}
-</style>
+<style scoped lang="scss"></style>
