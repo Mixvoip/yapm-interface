@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
 import { storeToRefs } from "pinia";
 import { type QSelectOption, useQuasar } from "quasar";
+import { usePasswordAccess } from "src/composables/usePasswordAccess";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import GroupService from "src/services/GroupService";
 import UserService from "src/services/UserService";
 import type { GroupMinimised } from "src/types/Group/GroupMinimised";
 import type { PatchUserRequest } from "src/types/Requests/User/PatchUserRequest";
 import type { UserWithGroups } from "src/types/User/UserWithGroups";
+import { encryptionService } from "src/utils/encryption";
 import { useAuthStore } from "stores/auth-store";
 import { ref } from "vue";
 
@@ -22,6 +25,7 @@ const emit = defineEmits<{ userUpdated: [] }>();
 /* ========= LOCAL SCOPE ========= */
 
 const { notify } = useQuasar();
+const passwordAccess = usePasswordAccess();
 let unchangedUserInfo: UserWithGroups | null = null;
 const { username } = storeToRefs(useAuthStore());
 
@@ -31,6 +35,7 @@ const loading = ref(false);
 const userInfo = ref<UserWithGroups | null>(null);
 const confirmingBlock = ref(false);
 const confirmingUnblock = ref(false);
+const confirmingReset = ref(false);
 const groups = ref<QSelectOption<GroupMinimised>[]>([]);
 const selectedGroups = ref<QSelectOption<GroupMinimised>[]>([]);
 const initialGroupIds = ref<string[]>([]);
@@ -152,6 +157,60 @@ async function handleUnblockClick() {
   }
 }
 
+async function handleResetClick() {
+  if (!confirmingReset.value) {
+    confirmingReset.value = true;
+
+    confirmTimeout = setTimeout(() => {
+      confirmingReset.value = false;
+    }, 3000);
+    return;
+  }
+
+  //second click
+  confirmingReset.value = false;
+  clearTimeout(confirmTimeout);
+
+  // Check if user is verified
+  if (!userInfo.value?.verified) {
+    notify({
+      type: "negative",
+      message: "Cannot reset user: User is not verified",
+      position: "top",
+    });
+    return;
+  }
+
+  loading.value = true;
+
+  try {
+    await passwordAccess.executePasswordProtectedOperation(
+      props.userId,
+      async (userPassword) => {
+        const encrypted = await encryptionService.encryptForServer(userPassword);
+        await UserService.resetUser(props.userId, encrypted);
+      },
+      {
+        allowCaching: false,
+        title: "Reset User Account",
+        subtitle: "Enter your password to reset this user's account",
+      }
+    );
+
+    notify({
+      type: "positive",
+      message: "User has been reset and invitation email sent",
+      position: "top",
+    });
+    modelValue.value = false;
+    emit("userUpdated");
+  } catch (err) {
+    handleGenericAxiosError(err);
+  } finally {
+    loading.value = false;
+  }
+}
+
 async function submitPatch() {
   if (userInfo.value === null || unchangedUserInfo === null) {
     return;
@@ -236,6 +295,14 @@ function onSave() {
           :loading="loading"
         />
 
+        <my-q-btn
+          v-show="userInfo?.username !== username && userInfo?.verified"
+          :label="confirmingReset ? 'Confirm Reset' : 'Reset User'"
+          @click="handleResetClick"
+          :color="confirmingReset ? 'warning' : 'negative'"
+          :loading="loading"
+        />
+
         <q-space />
 
         <my-q-btn v-close-popup flat label="Close" />
@@ -243,10 +310,20 @@ function onSave() {
       </q-card-actions>
     </my-q-card>
   </q-dialog>
+
+  <PasswordConfirmationDialog
+    v-model="passwordAccess.isDialogOpen.value"
+    :title="passwordAccess.dialogTitle.value"
+    :subtitle="passwordAccess.dialogSubtitle.value"
+    :is-loading="passwordAccess.isLoading.value"
+    :allow-caching="passwordAccess.dialogAllowCaching.value"
+    @password-entered="passwordAccess.handlePasswordEntered"
+    @cancel-password-request="loading = false"
+  />
 </template>
 
 <style scoped lang="scss">
 .q-card {
-  width: 400px;
+  width: 600px;
 }
 </style>

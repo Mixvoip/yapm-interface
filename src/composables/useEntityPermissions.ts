@@ -9,6 +9,9 @@ import { isFolderArray, isVaultArray } from "src/types/Requests/Group/guards";
 import type { RequestGroupPermission } from "src/types/Requests/Group/RequestGroupPermission";
 import type { PatchPasswordPermissionsRequest } from "src/types/Requests/Password/PatchPermissionsRequest";
 import type { RequestPasswordGroupPermission } from "src/types/Requests/Password/RequestPasswordGroupPermission";
+import type { RequestUserPermission } from "src/types/Requests/User/RequestUserPermission";
+import type { UserPermissionDto } from "src/types/Requests/User/UserPermissionDto";
+import type { UserPermissionWithPartialDto } from "src/types/Requests/User/UserPermissionWithPartialDto";
 import type { PatchVaultPermissionsRequest } from "src/types/Requests/Vault/PatchVaultPermissionsRequest";
 import type { RequestVaultGroupPermission } from "src/types/Requests/Vault/RequestVaultGroupPermission";
 import type { PatchFolderPermissionsResponse } from "src/types/Responses/Folder/PatchFolderPermissionsResponse";
@@ -33,6 +36,7 @@ export function useEntityPermissions() {
   async function executePasswordPermissions(
     passwordId: string,
     groups: RequestPasswordGroupPermission[],
+    userPermissions: UserPermissionDto[],
     userPassword: string
   ): Promise<void> {
     const encryptedPassword = await encryptionService.encryptForServer(userPassword);
@@ -40,6 +44,7 @@ export function useEntityPermissions() {
     const payload: PatchPasswordPermissionsRequest = {
       encryptedPassword,
       groups,
+      userPermissions: userPermissions.length > 0 ? userPermissions : undefined,
     };
 
     await PasswordService.patchPermissions(passwordId, payload);
@@ -51,6 +56,7 @@ export function useEntityPermissions() {
   async function executeFolderPermissions(
     folderId: string,
     groups: RequestFolderGroupPermission[],
+    userPermissions: UserPermissionWithPartialDto[],
     cascade: boolean,
     userPassword: string
   ): Promise<PatchFolderPermissionsResponse> {
@@ -59,6 +65,7 @@ export function useEntityPermissions() {
     const payload: PatchFolderPermissionsRequest = {
       encryptedPassword,
       groups,
+      userPermissions: userPermissions.length > 0 ? userPermissions : undefined,
       cascade,
     };
 
@@ -72,6 +79,7 @@ export function useEntityPermissions() {
   async function executeVaultPermissions(
     vaultId: string,
     groups: RequestVaultGroupPermission[],
+    userPermissions: UserPermissionWithPartialDto[],
     cascade: boolean,
     userPassword: string
   ): Promise<PatchVaultPermissionsResponse> {
@@ -80,11 +88,33 @@ export function useEntityPermissions() {
     const payload: PatchVaultPermissionsRequest = {
       encryptedPassword,
       groups,
+      userPermissions: userPermissions.length > 0 ? userPermissions : undefined,
       cascade,
     };
 
     const response = await VaultService.patchPermissions(vaultId, payload);
     return response.data;
+  }
+
+  /**
+   * Convert RequestUserPermission to UserPermissionDto
+   */
+  function toUserPermissionDto(users: RequestUserPermission[]): UserPermissionDto[] {
+    return users.map((u) => ({
+      userId: u.userId,
+      canWrite: u.canWrite,
+    }));
+  }
+
+  /**
+   * Convert RequestUserPermission to UserPermissionWithPartialDto
+   */
+  function toUserPermissionWithPartialDto(users: RequestUserPermission[]): UserPermissionWithPartialDto[] {
+    return users.map((u) => ({
+      userId: u.userId,
+      canWrite: u.canWrite,
+      partial: "partial" in u ? u.partial : false,
+    }));
   }
 
   /**
@@ -95,6 +125,7 @@ export function useEntityPermissions() {
     entityId: string,
     entityTitle: string,
     groups: RequestGroupPermission[],
+    users: RequestUserPermission[],
     cascade?: boolean,
     options: EntityPermissionOptions = {}
   ): Promise<void> {
@@ -105,19 +136,31 @@ export function useEntityPermissions() {
 
       switch (entityType) {
         case "password":
-          await executePasswordPermissions(entityId, groups, userPassword);
+          await executePasswordPermissions(entityId, groups, toUserPermissionDto(users), userPassword);
           break;
         case "folder":
-          if (!isFolderArray(groups)) {
+          if (groups.length > 0 && !isFolderArray(groups)) {
             throw new Error(`Cannot update permissions for ${entityLabel} without partial permissions`);
           }
-          response = await executeFolderPermissions(entityId, groups, cascade ?? false, userPassword);
+          response = await executeFolderPermissions(
+            entityId,
+            groups as RequestFolderGroupPermission[],
+            toUserPermissionWithPartialDto(users),
+            cascade ?? false,
+            userPassword
+          );
           break;
         case "vault":
-          if (!isVaultArray(groups)) {
+          if (groups.length > 0 && !isVaultArray(groups)) {
             throw new Error(`Cannot update permissions for ${entityLabel} without partial permissions`);
           }
-          response = await executeVaultPermissions(entityId, groups, cascade ?? false, userPassword);
+          response = await executeVaultPermissions(
+            entityId,
+            groups as RequestVaultGroupPermission[],
+            toUserPermissionWithPartialDto(users),
+            cascade ?? false,
+            userPassword
+          );
           break;
         default:
           throw new Error(`Unsupported entity type`);

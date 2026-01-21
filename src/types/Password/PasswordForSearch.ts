@@ -3,8 +3,8 @@ import type { PasswordMinimised } from "src/types/Password/PasswordMinimised";
 import type { VaultMinimised } from "src/types/Vault/VaultMinimised";
 
 export type PasswordForSearch = PasswordMinimised & {
-  target?: string | null;
-  externalId?: string | null;
+  target: string | null;
+  externalId: string | null;
   vault: VaultMinimised;
-  folder?: FolderMinimised | null;
+  folder: FolderMinimised | null;
 };

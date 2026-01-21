@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import DatePickerInput from "components/DatePickerInput.vue";
 import DateWithInfo from "components/DateWithInfo.vue";
-import GroupsAccess from "components/Group/GroupsAccess.vue";
+import PermissionsAccess from "components/Permissions/PermissionsAccess.vue";
 import type { QTableColumn } from "quasar";
 import { Status } from "src/enums/ShareProcess/Status";
 import { TargetType } from "src/enums/ShareProcess/TargetType";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import ShareProcessService from "src/services/ShareProcessService";
 import UserService from "src/services/UserService";
+import type { RequestUserPermissionsWithName } from "src/types/Requests/User/RequestUserPermissionsWithName";
 import type { ShareProcess } from "src/types/ShareProcess/ShareProcess";
 import type { UserMinimised } from "src/types/User/UserMinimised";
 import { onMounted, ref } from "vue";
@@ -48,8 +49,8 @@ const columns: QTableColumn<ShareProcess>[] = [
     align: "center",
   },
   {
-    name: "requestedGroups",
-    label: "Requested groups",
+    name: "requestedPermissions",
+    label: "Requested permissions",
     field: "requestedGroups",
     align: "left",
   },
@@ -111,9 +112,7 @@ const nextPageUrl = ref<string | null>(null);
 // Current filter refs (what user is typing)
 const search = ref(props.search ?? "");
 const selectedUser = ref<string | null>(props.forcedUserEmail ?? null);
-const selectedStatus = ref<string | null>(
-  props.search !== undefined && props.search.trim() !== "" ? null : Status.Running
-);
+const selectedStatus = ref<string | null>(null);
 const selectedTarget = ref<string | null>(null);
 const startDate = ref("");
 const endDate = ref("");
@@ -342,6 +341,19 @@ function onKeyup(event: KeyboardEvent) {
     resetAndLoadShareProcesses();
   }
 }
+
+function mapRequestedUsersToUserShares(requestedUsers: RequestUserPermissionsWithName[] | null | undefined) {
+  if (!requestedUsers) {
+    return [];
+  }
+  return requestedUsers.map((u) => ({
+    id: u.userId,
+    username: u.username,
+    email: u.email,
+    canWrite: u.canWrite,
+    partial: u.partial,
+  }));
+}
 </script>
 
 <template>
@@ -355,7 +367,7 @@ function onKeyup(event: KeyboardEvent) {
     hide-pagination
     :rows-per-page-options="[0]"
     table-class="q-table-sticky-headers"
-    table-style="max-height: 785px"
+    table-style="max-height: 80vh"
     loading-label="Loading share processes..."
     no-data-label="No share processes found"
     class="q-ma-md"
@@ -478,8 +490,11 @@ function onKeyup(event: KeyboardEvent) {
             <q-icon v-else name="close" color="negative" />
           </template>
 
-          <template v-else-if="col.name === 'requestedGroups'">
-            <GroupsAccess :groups="props.row.requestedGroups" />
+          <template v-else-if="col.name === 'requestedPermissions'">
+            <PermissionsAccess
+              :groups="props.row.requestedGroups"
+              :users="mapRequestedUsersToUserShares(props.row.requestedUsers)"
+            />
           </template>
 
           <template v-else-if="col.name === 'created'">

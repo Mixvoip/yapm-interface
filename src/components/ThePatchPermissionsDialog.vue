@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
-import GroupPermissionSelect from "components/GroupPermissionSelect.vue";
+import PermissionSelect from "components/PermissionSelect.vue";
 import { type EntityType, useEntityPermissions } from "src/composables/useEntityPermissions";
 import type { GroupPermission } from "src/types/Group/GroupPermission";
 import { hasPartial } from "src/types/Group/guards";
 import type { RequestGroupPermission } from "src/types/Requests/Group/RequestGroupPermission";
+import type { RequestUserPermission } from "src/types/Requests/User/RequestUserPermission";
+import type { UserShare } from "src/types/User/UserShare";
 import { computed, ref } from "vue";
 
 export interface EntityPermissionProps {
@@ -12,14 +14,18 @@ export interface EntityPermissionProps {
   entityId: string;
   entityTitle: string;
   initialGroups: GroupPermission[];
+  initialUsers?: UserShare[];
   showCascade?: boolean;
+  hideUsers?: boolean;
 }
 
 /* ============ PROPS ============ */
 const modelValue = defineModel<boolean>({ required: true });
 
 const props = withDefaults(defineProps<EntityPermissionProps>(), {
+  initialUsers: () => [],
   showCascade: false,
+  hideUsers: false,
 });
 
 /* ============ EMITS ============ */
@@ -33,7 +39,9 @@ const { updateEntityPermissions, passwordAccess } = useEntityPermissions();
 /* ============= REFS ============ */
 const loading = ref(false);
 const groups = ref<RequestGroupPermission[]>([]);
+const users = ref<RequestUserPermission[]>([]);
 const cascade = ref(false);
+const permissionSelectRef = ref<InstanceType<typeof PermissionSelect> | null>(null);
 
 /* ============ COMPUTED ============ */
 const entityTypeLabel = computed(() => {
@@ -52,26 +60,46 @@ const entityTypeLabel = computed(() => {
 const dialogTitle = computed(() => `Edit ${entityTypeLabel.value.toLowerCase()} permissions`);
 
 const isNoOp = computed(() => {
-  const initial = initialNormalisedGroups.value;
-  const current = groups.value;
+  const initialG = initialNormalisedGroups.value;
+  const currentG = groups.value;
+  const initialU = initialNormalisedUsers.value;
+  const currentU = users.value;
 
-  const sameGroups = initial.length === current.length && initial.every((ig) => current.some((cg) => sameReq(ig, cg)));
+  const sameGroups =
+    initialG.length === currentG.length && initialG.every((ig) => currentG.some((cg) => sameGroupReq(ig, cg)));
 
-  return sameGroups && !cascade.value;
+  const sameUsers =
+    initialU.length === currentU.length && initialU.every((iu) => currentU.some((cu) => sameUserReq(iu, cu)));
+
+  return sameGroups && sameUsers && !cascade.value;
 });
 
 const initialNormalisedGroups = computed((): RequestGroupPermission[] => {
-  return props.initialGroups.map(toRequest);
+  return props.initialGroups.map(toGroupRequest);
+});
+
+const initialNormalisedUsers = computed((): RequestUserPermission[] => {
+  return props.initialUsers.map(toUserRequest);
+});
+
+const isValid = computed(() => {
+  return permissionSelectRef.value?.isValid ?? true;
 });
 
 /* =========== METHODS =========== */
-function sameReq(a: RequestGroupPermission, b: RequestGroupPermission) {
+function sameGroupReq(a: RequestGroupPermission, b: RequestGroupPermission) {
   const aP = "partial" in a ? a.partial : undefined;
   const bP = "partial" in b ? b.partial : undefined;
   return a.groupId === b.groupId && a.canWrite === b.canWrite && aP === bP;
 }
 
-function toRequest(g: GroupPermission): RequestGroupPermission {
+function sameUserReq(a: RequestUserPermission, b: RequestUserPermission) {
+  const aP = "partial" in a ? a.partial : undefined;
+  const bP = "partial" in b ? b.partial : undefined;
+  return a.userId === b.userId && a.canWrite === b.canWrite && aP === bP;
+}
+
+function toGroupRequest(g: GroupPermission): RequestGroupPermission {
   if (props.entityType === "password") {
     return { groupId: g.id, canWrite: g.canWrite };
   }
@@ -83,14 +111,31 @@ function toRequest(g: GroupPermission): RequestGroupPermission {
   throw new Error("Invalid entity type");
 }
 
+function toUserRequest(u: UserShare): RequestUserPermission {
+  if (props.entityType === "password") {
+    return { userId: u.id, canWrite: u.canWrite };
+  }
+
+  if (props.entityType === "folder" || props.entityType === "vault") {
+    return { userId: u.id, canWrite: u.canWrite, partial: u.partial ?? false };
+  }
+
+  throw new Error("Invalid entity type");
+}
+
 function resetState() {
   groups.value = [...initialNormalisedGroups.value];
+  users.value = [...initialNormalisedUsers.value];
   cascade.value = false;
 }
 
 async function handleSave() {
   if (isNoOp.value) {
     modelValue.value = false;
+    return;
+  }
+
+  if (!isValid.value) {
     return;
   }
 
@@ -102,6 +147,7 @@ async function handleSave() {
       props.entityId,
       props.entityTitle,
       groups.value,
+      users.value,
       props.showCascade ? cascade.value : undefined,
       {
         onSuccess: () => {
@@ -131,10 +177,15 @@ async function handleSave() {
 
       <q-card-section>
         <my-q-form @submit.prevent="handleSave">
-          <GroupPermissionSelect
-            v-model="groups"
-            :require-at-least-one-group="true"
+          <PermissionSelect
+            ref="permissionSelectRef"
+            v-model:groups="groups"
+            v-model:users="users"
+            :entity-type="props.entityType"
+            :require-at-least-one-group-or-user="props.entityType !== 'vault'"
             :require-at-least-one-write="true"
+            :require-at-least-two-users-if-no-groups="props.entityType === 'vault'"
+            :hide-users="props.hideUsers"
           />
 
           <!-- Cascade option for folders and vaults -->
@@ -149,7 +200,7 @@ async function handleSave() {
 
           <q-card-actions align="right" class="q-pa-md">
             <my-q-btn v-close-popup flat label="Close" :disable="loading" />
-            <my-q-btn label="Save" color="primary" type="submit" :loading="loading" />
+            <my-q-btn label="Save" color="primary" type="submit" :loading="loading" :disable="!isValid" />
           </q-card-actions>
         </my-q-form>
       </q-card-section>

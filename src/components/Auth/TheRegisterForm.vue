@@ -144,6 +144,14 @@ async function submit() {
           </ul>
         </div>
 
+        <q-banner class="bg-warning text-white q-mb-md" dense rounded>
+          <template #avatar>
+            <q-icon name="warning_amber" />
+          </template>
+          <strong>Important:</strong> If you lose your password, there is no recovery option. Your account will need to
+          be reset and all contents of your private vault will permanently be lost.
+        </q-banner>
+
         <my-q-btn label="Register" type="submit" color="primary" :loading="loading" class="full-width" />
       </my-q-form>
     </q-card-section>

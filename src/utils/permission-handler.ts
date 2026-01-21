@@ -1,6 +1,7 @@
 import type { FolderGroupPermission } from "src/types/Folder/FolderGroupPermission";
 import type { GroupPermission } from "src/types/Group/GroupPermission";
 import { hasPartial } from "src/types/Group/guards";
+import type { UserShare } from "src/types/User/UserShare";
 
 export type ComparableGroup = {
   canWrite: boolean;
@@ -10,12 +11,27 @@ export type ComparableGroup = {
 };
 
 export class PermissionHandler {
-  static checkGroupWriteAccess(groups: GroupPermission[], groupIds: string[]): boolean {
-    if (groups.length === 0) {
-      return false;
+  static checkWriteAccess(
+    groups: GroupPermission[],
+    groupIds: string[],
+    users?: UserShare[],
+    userId?: string
+  ): boolean {
+    // Check group write access
+    const hasGroupWrite = groups.some((group) => groupIds.includes(group.id) && group.canWrite);
+    if (hasGroupWrite) {
+      return true;
     }
 
-    return groups.some((group) => groupIds.includes(group.id) && group.canWrite);
+    // Check user write access
+    if (users && userId) {
+      const hasUserWrite = users.some((user) => user.id === userId && user.canWrite);
+      if (hasUserWrite) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   static getLabel(canWrite: boolean): string {

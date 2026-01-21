@@ -29,6 +29,7 @@ const form = ref<{ email: string; password: string }>({
   email: "",
   password: "",
 });
+const cachePassword = ref<boolean>(false);
 
 /* ============ HOOKS ============ */
 
@@ -41,6 +42,10 @@ async function onSubmit() {
     const res = await encryptionService.encryptCredentials(form.value.email, form.value.password);
     const encryptedLogin = { encryptedCredentials: res };
     await authStore.login(encryptedLogin);
+
+    if (cachePassword.value) {
+      await authStore.cachePassword(form.value.password, 10);
+    }
 
     Notify.create({
       type: "positive",
@@ -105,6 +110,14 @@ async function onSubmit() {
             />
           </template>
         </q-input>
+
+        <q-checkbox
+          v-model="cachePassword"
+          label="Save password for 10 minutes"
+          :disable="loading"
+          size="sm"
+          class="text-caption q-mt-sm q-mb-md"
+        />
 
         <my-q-btn type="submit" label="Login" color="primary" :loading="loading" class="full-width" />
       </my-q-form>

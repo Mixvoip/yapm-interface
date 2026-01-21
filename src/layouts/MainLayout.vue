@@ -48,6 +48,7 @@ function redirect(id: string) {
 
 <template>
   <q-layout view="lHh lpR lFf">
+    <!-- behavior="desktop" prevents the drawer from hiding at default breakpoints -->
     <q-drawer
       :model-value="true"
       :overlay="false"
@@ -55,6 +56,7 @@ function redirect(id: string) {
       bordered
       :width="220"
       :mini="miniState"
+      behavior="desktop"
       @click="miniState = false"
       class="column overflow-hidden"
     >

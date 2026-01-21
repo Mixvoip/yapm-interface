@@ -1,5 +1,6 @@
 import type { AxiosResponse } from "axios";
 import { api } from "boot/axios";
+import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
 import type { CreateUserRequest } from "src/types/Requests/User/CreateUserRequest";
 import type { GetUsersListRequest } from "src/types/Requests/User/GetUsersListRequest";
 import type { GetUsersTableRequest } from "src/types/Requests/User/GetUsersTableRequest";
@@ -52,6 +53,14 @@ export default class UserService {
     type D = never;
 
     return api.post<T, R, D>(`${this.#baseUrl}/${id}/unblock`);
+  }
+
+  static resetUser(id: string, encryptedPassword: ClientEncryptedData): Promise<AxiosResponse<never>> {
+    type T = never;
+    type R = AxiosResponse<T>;
+    type D = ClientEncryptedData;
+
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/reset`, encryptedPassword);
   }
 
   static patchUser(id: string, patchRequest: PatchUserRequest): Promise<AxiosResponse<PatchUserResponse>> {
