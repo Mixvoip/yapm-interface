@@ -76,7 +76,7 @@ async function loadUsers(search = "") {
     hide-pagination
     :rows-per-page-options="[0]"
     table-class="q-table-sticky-headers"
-    table-style="max-height: 800px"
+    table-style="max-height: 80vh"
     loading-label="Loading users ..."
     no-data-label="No users found"
     class="q-ma-md"

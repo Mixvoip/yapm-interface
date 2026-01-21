@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import GroupPermissionSelect from "components/GroupPermissionSelect.vue";
+import IconPicker from "components/IconPicker.vue";
+import PermissionSelect from "components/PermissionSelect.vue";
 import { useQuasar, type ValidationRule } from "quasar";
 import { FolderField } from "src/enums/FolderField";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
@@ -8,6 +9,8 @@ import { requiredRule } from "src/functions/validation-rules/required-rule";
 import FolderService from "src/services/FolderService";
 import type { FolderWithGroups } from "src/types/Folder/FolderWithGroups";
 import type { CreateFolderRequest } from "src/types/Requests/Folder/CreateFolderRequest";
+import type { RequestCreateFolderGroupPermission } from "src/types/Requests/Folder/RequestCreateFolderGroupPermission";
+import type { UserPermissionDto } from "src/types/Requests/User/UserPermissionDto";
 import { useVaultStore } from "stores/vault-store";
 import { ref } from "vue";
 
@@ -33,17 +36,24 @@ const form = ref<CreateFolderRequest>({
   name: "",
   externalId: null,
   vaultId: vaultId,
+  iconName: "folder",
+  description: null,
   groups: [],
+  userPermissions: [],
 });
 
 const loading = ref(false);
 const externalIdRules = ref<ValidationRule[]>([]);
+const groups = ref<RequestCreateFolderGroupPermission[]>([]);
+const userPermissions = ref<UserPermissionDto[]>([]);
 
 /* =========== METHODS =========== */
 
 async function submit() {
   loading.value = true;
   try {
+    form.value.groups = groups.value;
+    form.value.userPermissions = userPermissions.value.length > 0 ? userPermissions.value : undefined;
     const res = await FolderService.createFolder(form.value);
     const createdFolderId = res.data.id;
     notify({ type: "positive", message: "Folder created successfully", position: "top" });
@@ -65,19 +75,35 @@ function beforeShow() {
     form.value.parentFolderId = folder.id;
 
     if (vault !== undefined && !vault.private) {
-      form.value.groups = folder.groups
+      groups.value = folder.groups
         .filter((group) => !group.partial)
         .map((group) => ({
           groupId: group.id,
           canWrite: group.canWrite,
         }));
+
+      // Inherit user permissions from folder
+      userPermissions.value = (folder.users ?? [])
+        .filter((user) => !user.partial)
+        .map((user) => ({
+          userId: user.id,
+          canWrite: user.canWrite,
+        }));
     }
   } else if (vault !== undefined && !vault.private) {
-    form.value.groups = vault.groups
+    groups.value = vault.groups
       .filter((group) => !group.partial)
       .map((group) => ({
         groupId: group.id,
         canWrite: group.canWrite,
+      }));
+
+    // Inherit user permissions from vault
+    userPermissions.value = (vault.users ?? [])
+      .filter((user) => !user.partial)
+      .map((user) => ({
+        userId: user.id,
+        canWrite: user.canWrite,
       }));
   }
 
@@ -85,6 +111,10 @@ function beforeShow() {
 
   if (vault?.mandatoryFolderFields !== null && vault?.mandatoryFolderFields.includes(FolderField.ExternalId)) {
     externalIdRules.value = [requiredRule];
+    // Prefill from parent folder if available
+    if (folder?.externalId !== undefined && folder.externalId !== null) {
+      form.value.externalId = folder.externalId;
+    }
   }
 }
 
@@ -93,8 +123,13 @@ function onHide() {
     name: "",
     externalId: null,
     vaultId: vaultId,
+    iconName: "folder",
+    description: null,
     groups: [],
+    userPermissions: [],
   };
+  groups.value = [];
+  userPermissions.value = [];
 }
 </script>
 
@@ -118,6 +153,8 @@ function onHide() {
             counter
           />
 
+          <IconPicker v-model="form.iconName" />
+
           <q-input
             v-model="form.externalId"
             label="External ID"
@@ -129,7 +166,22 @@ function onHide() {
             bottom-slots
           />
 
-          <GroupPermissionSelect v-if="!getVault(vaultId)?.private" v-model="form.groups" :loading="loading" />
+          <q-editor
+            :model-value="form.description ?? ''"
+            placeholder="Add a description"
+            class="q-mb-lg"
+            @update:model-value="form.description = $event"
+          />
+
+          <PermissionSelect
+            v-if="!getVault(vaultId)?.private"
+            v-model:groups="groups"
+            v-model:users="userPermissions"
+            entity-type="folder"
+            :loading="loading"
+            require-at-least-one-group-or-user
+            require-at-least-one-write
+          />
 
           <q-card-actions align="right">
             <my-q-btn v-close-popup flat label="Cancel" />

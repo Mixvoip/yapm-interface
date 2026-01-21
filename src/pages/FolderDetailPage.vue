@@ -24,7 +24,7 @@ const { vaultId, folderId } = defineProps<{ vaultId: string; folderId: string }>
 /* ========= LOCAL SCOPE ========= */
 
 const $router = useRouter();
-const { groupIds } = storeToRefs(useAuthStore());
+const { groupIds, userId } = storeToRefs(useAuthStore());
 
 /* ============= REFS ============ */
 
@@ -39,7 +39,12 @@ const hasWriteAccess = computed(() => {
     return false;
   }
 
-  return PermissionHandler.checkGroupWriteAccess(folderInfo.value.groups, groupIds.value);
+  return PermissionHandler.checkWriteAccess(
+    folderInfo.value.groups,
+    groupIds.value,
+    folderInfo.value.users,
+    userId.value
+  );
 });
 
 /* ============ HOOKS ============ */
@@ -116,6 +121,7 @@ function onReload(all: boolean) {
       :has-write-access="hasWriteAccess"
       @folder-updated="onFolderUpdated"
       @permissions-updated="onFolderUpdated"
+      @icon-updated="onFolderUpdated"
     >
       <template #actions>
         <AddButton
@@ -128,7 +134,7 @@ function onReload(all: boolean) {
       </template>
     </FolderDetailsForm>
 
-    <PasswordsTable :folder-id="folderId" :vault-id="vaultId" :folder-groups="folderInfo.groups" class="q-mt-sm" />
+    <PasswordsTable :folder-id="folderId" :vault-id="vaultId" class="q-mt-sm" />
 
     <div class="q-mt-sm">
       <ChangelogSummary

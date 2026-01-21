@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import GroupsAccess from "components/Group/GroupsAccess.vue";
 import QuickCopyDropdown from "components/Password/QuickCopyDropdown.vue";
+import PermissionsAccess from "components/Permissions/PermissionsAccess.vue";
 import type { QTableColumn } from "quasar";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import FolderService from "src/services/FolderService";
-import type { FolderGroupPermission } from "src/types/Folder/FolderGroupPermission";
-import type { PasswordGroupPermission } from "src/types/Password/PasswordGroupPermission";
+import { useVaultStore } from "src/stores/vault-store";
 import type { PasswordWithGroups } from "src/types/Password/PasswordWithGroups";
-import { ref, watchEffect } from "vue";
+import { computed, ref, watchEffect } from "vue";
 
 /* ============ PROPS ============ */
 
-const { folderId, vaultId, folderGroups } = defineProps<{
+const { folderId, vaultId } = defineProps<{
   folderId: string;
   vaultId: string;
-  folderGroups: FolderGroupPermission[];
 }>();
 
 /* ============ EMITS ============ */
@@ -26,7 +24,9 @@ type ProcessedDescription = {
   hasContent: boolean;
 };
 
-const columns: QTableColumn<PasswordWithGroups>[] = [
+const { getVault } = useVaultStore();
+
+const allColumns: QTableColumn<PasswordWithGroups>[] = [
   {
     name: "target",
     label: "",
@@ -55,7 +55,7 @@ const columns: QTableColumn<PasswordWithGroups>[] = [
     name: "permissions",
     label: "Permissions",
     field: "groups",
-    align: "center",
+    align: "left",
   },
   {
     name: "copy",
@@ -64,6 +64,14 @@ const columns: QTableColumn<PasswordWithGroups>[] = [
     align: "right",
   },
 ];
+
+const columns = computed(() => {
+  if (getVault(vaultId)?.private) {
+    return allColumns.filter((col) => col.name !== "permissions");
+  }
+  return allColumns;
+});
+
 /* ============= REFS ============ */
 
 const passwords = ref<PasswordWithGroups[]>([]);
@@ -136,14 +144,6 @@ function processDescription(description: string | null): ProcessedDescription {
 function shouldShowTooltip(value: string | null): boolean {
   return value !== null && value.length > 30;
 }
-
-function filterGroups(groups: PasswordGroupPermission[]): PasswordGroupPermission[] {
-  const folderMap = new Map(folderGroups.map((group) => [group.id, group]));
-  return groups.filter((pg) => {
-    const fg = folderMap.get(pg.id);
-    return fg !== undefined && (fg.partial || fg.canWrite !== pg.canWrite);
-  });
-}
 </script>
 
 <template>
@@ -213,7 +213,7 @@ function filterGroups(groups: PasswordGroupPermission[]): PasswordGroupPermissio
           </template>
 
           <template v-else-if="col.name === 'permissions'">
-            <GroupsAccess :groups="filterGroups(props.row.groups)" />
+            <PermissionsAccess :groups="props.row.groups" :users="props.row.users" />
           </template>
 
           <template v-else>

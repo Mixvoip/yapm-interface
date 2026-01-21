@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
-import GroupsAccess from "components/Group/GroupsAccess.vue";
+import PatchIconDialog from "components/PatchIconDialog.vue";
+import PermissionsAccess from "components/Permissions/PermissionsAccess.vue";
 import ThePatchPermissionsDialog from "components/ThePatchPermissionsDialog.vue";
 import { folderFieldOptions, passwordFieldOptions } from "components/Vault/mandatory-field-options";
-import ThePatchIconDialog from "components/Vault/ThePatchIconDialog.vue";
 import { storeToRefs } from "pinia";
 import { useQuasar } from "quasar";
 import { usePasswordAccess } from "src/composables/usePasswordAccess";
@@ -78,6 +78,10 @@ async function saveVault() {
     patchRequest.mandatoryPasswordFields = localVaultInfo.value.mandatoryPasswordFields;
   }
 
+  if (localVaultInfo.value.description !== unchangedVaultInfo.description) {
+    patchRequest.description = localVaultInfo.value.description;
+  }
+
   if (localVaultInfo.value.allowPasswordsAtRoot !== unchangedVaultInfo.allowPasswordsAtRoot) {
     patchRequest.allowPasswordsAtRoot = localVaultInfo.value.allowPasswordsAtRoot;
   }
@@ -141,7 +145,6 @@ function onIconUpdated(vault: PatchVaultResponse) {
   localVaultInfo.value = vault;
   unchangedVaultInfo = JSON.parse(JSON.stringify(vault));
   emit("icon-updated");
-  window.dispatchEvent(new CustomEvent("vault:reload"));
 }
 
 async function handleDeleteClick() {
@@ -183,6 +186,14 @@ async function handleDeleteClick() {
 async function executeDeleteWithPassword(userPassword: string) {
   const encryptedPassword = await encryptionService.encryptForServer(userPassword);
   await VaultService.deleteVault(props.vaultInfo.id, encryptedPassword);
+}
+
+function onUpdateDescription(value: string) {
+  if (value === "<br>") {
+    value = "";
+  }
+
+  localVaultInfo.value.description = value;
 }
 </script>
 
@@ -297,6 +308,41 @@ async function executeDeleteWithPassword(userPassword: string) {
       </q-card-section>
 
       <q-card-section>
+        <q-editor
+          v-if="hasWriteAccess && editMode"
+          :model-value="localVaultInfo.description ?? ''"
+          placeholder="Add a description"
+          :disable="isSaving"
+          :toolbar="[
+            [
+              {
+                label: $q.lang.editor.formatting,
+                icon: $q.iconSet.editor.formatting,
+                list: 'no-icons',
+                options: ['p', 'h4', 'h5', 'h6', 'code'],
+              },
+            ],
+            ['unordered', 'ordered'],
+            ['bold', 'italic', 'strike', 'underline'],
+            ['undo', 'redo'],
+          ]"
+          class="q-mb-lg"
+          @update:model-value="onUpdateDescription"
+        />
+        <div v-show="!editMode" class="description-wrapper">
+          <div class="row">
+            <div class="description-header">Description</div>
+          </div>
+          <div
+            v-if="localVaultInfo.description"
+            v-html="localVaultInfo.description"
+            class="description-content q-pa-sm"
+          />
+          <div v-else class="description-content q-pa-sm text-italic text-grey-6">No description</div>
+        </div>
+      </q-card-section>
+
+      <q-card-section>
         <q-toggle
           v-if="editMode"
           v-model="localVaultInfo.allowPasswordsAtRoot"
@@ -313,13 +359,20 @@ async function executeDeleteWithPassword(userPassword: string) {
       </q-card-section>
 
       <template v-if="!editMode">
-        <GroupsAccess
+        <PermissionsAccess
           v-if="!localVaultInfo.private"
           :editable="hasWriteAccess"
           :groups="vaultInfo.groups"
+          :users="vaultInfo.users"
           class="q-ma-sm absolute-top-right"
           @edit-requested="showPatchPermissionsDialog = true"
         />
+        <div v-if="localVaultInfo.private" class="q-ma-sm absolute-top-right">
+          <div class="row items-center text-grey-7">
+            <q-icon name="info" size="sm" color="info" class="q-mr-xs" />
+            <span>Contents of this vault will be unretrievable on password loss.</span>
+          </div>
+        </div>
         <div class="text-grey-7 text-right absolute-bottom-right q-ma-sm">
           <span>
             {{ localVaultInfo.createdBy }} created this entry
@@ -336,15 +389,17 @@ async function executeDeleteWithPassword(userPassword: string) {
     :entity-id="vaultInfo.id"
     :entity-title="vaultInfo.name"
     :initial-groups="vaultInfo.groups"
+    :initial-users="vaultInfo.users"
     :show-cascade="true"
     @permissions-updated="emit('permissions-updated')"
   />
 
-  <ThePatchIconDialog
+  <PatchIconDialog
     v-model="showPatchIconDialog"
-    :vault-id="localVaultInfo.id"
+    entity-type="vault"
+    :entity-id="localVaultInfo.id"
     :icon-name="localVaultInfo.iconName"
-    @icon-updated="onIconUpdated"
+    @vault-icon-updated="onIconUpdated"
   />
 
   <PasswordConfirmationDialog

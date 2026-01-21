@@ -3,10 +3,11 @@ import { api } from "boot/axios";
 import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
 import type { CreatePasswordRequest } from "src/types/Requests/Password/CreatePasswordRequest";
 import type { GetSensitiveDataRequest } from "src/types/Requests/Password/GetSensitiveDataRequest";
+import type { MovePasswordRequest } from "src/types/Requests/Password/MovePasswordRequest";
 import type { PatchPasswordRequest } from "src/types/Requests/Password/PatchPasswordRequest";
 import type { PatchPasswordPermissionsRequest } from "src/types/Requests/Password/PatchPermissionsRequest";
 import type { PatchSensitiveDataRequest } from "src/types/Requests/Password/PatchSensitiveDataRequest";
-import type { SearchRequest } from "src/types/Requests/Password/SearchRequest";
+import type { SearchRequest } from "src/types/Requests/SearchRequest";
 import type { ChangelogSummaryResponse } from "src/types/Responses/Changelog/ChangelogSummaryResponse";
 import type { GetChangelogResponse } from "src/types/Responses/Changelog/GetChangelogResponse";
 import type { CreatePasswordResponse } from "src/types/Responses/Password/CreatePasswordResponse";
@@ -84,5 +85,13 @@ export default class PasswordService {
     type D = ClientEncryptedData;
 
     return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, data);
+  }
+
+  static movePassword(id: string, data: MovePasswordRequest): Promise<AxiosResponse<never>> {
+    type T = never;
+    type R = AxiosResponse<T>;
+    type D = MovePasswordRequest;
+
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/move`, data);
   }
 }

@@ -310,7 +310,7 @@ function onKeyup(event: KeyboardEvent) {
     hide-pagination
     :rows-per-page-options="[0]"
     table-class="q-table-sticky-headers"
-    table-style="max-height: 785px"
+    table-style="max-height: 80vh"
     loading-label="Loading auditLogs..."
     no-data-label="No auditLogs found"
     class="q-ma-md"

@@ -1,6 +1,7 @@
 export type FolderMinimised = {
   id: string;
   name: string;
+  iconName: string;
 };
 
 export function isFolder(folder: Record<string, unknown>): folder is FolderMinimised {
