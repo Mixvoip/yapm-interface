@@ -173,7 +173,12 @@ function shouldShowTooltip(value: string | null): boolean {
       <q-tr :props="props">
         <q-td v-for="col in props.cols" :key="col.name" :props="props">
           <template v-if="col.name === 'copy'">
-            <QuickCopyDropdown :password-id="props.row.id" :password-title="props.row.title" />
+            <QuickCopyDropdown
+              :password-id="props.row.id"
+              :password-title="props.row.title"
+              :has-totp="props.row.hasTotp === true"
+              :totp-period="props.row.totpPeriod"
+            />
           </template>
           <template v-else-if="col.name === 'title'">
             <router-link :to="`/vault/${vaultId}/password/${props.row.id}`" class="accented-link">

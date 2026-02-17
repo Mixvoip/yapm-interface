@@ -15,6 +15,7 @@ import type { PatchFolderRequest } from "src/types/Requests/Folder/PatchFolderRe
 import type { GetFolderResponse } from "src/types/Responses/Folder/GetFolderResponse";
 import type { PatchFolderResponse } from "src/types/Responses/Folder/PatchFolderResponse";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useVaultStore } from "stores/vault-store";
 import { ref, watchEffect } from "vue";
 import { useRouter } from "vue-router";
@@ -112,7 +113,7 @@ async function saveFolder() {
 }
 
 function onSave() {
-  notify({ type: "positive", message: "Folder edited successfully", position: "top" });
+  notify({ type: "positive", message: "Folder edited successfully", position: NOTIFICATION_POSITION });
   editMode.value = false;
   isSaving.value = false;
   window.dispatchEvent(new CustomEvent("vault:reload"));
@@ -144,7 +145,7 @@ async function handleDeleteClick() {
       subtitle: `Enter your password to delete folder "${props.folderInfo.name}"`,
       allowCaching: false,
       onSuccess: () => {
-        notify({ type: "positive", message: "Folder deleted successfully", position: "top" });
+        notify({ type: "positive", message: "Folder deleted successfully", position: NOTIFICATION_POSITION });
         window.dispatchEvent(new CustomEvent("vault:reload"));
         void $router.push(`/vault/${props.vaultId}`);
       },

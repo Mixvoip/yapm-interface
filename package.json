@@ -19,6 +19,7 @@
 		"axios": "^1.2.1",
 		"jose": "^6.0.11",
 		"libsodium-wrappers-sumo": "^0.7.15",
+		"otpauth": "^9.4.1",
 		"pinia": "^3.0.1",
 		"quasar": "^2.16.0",
 		"register-service-worker": "^1.7.2",

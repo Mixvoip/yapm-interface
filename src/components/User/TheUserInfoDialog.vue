@@ -10,6 +10,7 @@ import type { GroupMinimised } from "src/types/Group/GroupMinimised";
 import type { PatchUserRequest } from "src/types/Requests/User/PatchUserRequest";
 import type { UserWithGroups } from "src/types/User/UserWithGroups";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useAuthStore } from "stores/auth-store";
 import { ref } from "vue";
 
@@ -118,7 +119,7 @@ async function handleBlockClick() {
     if (userInfo.value !== null) {
       userInfo.value.active = false;
     }
-    notify({ type: "positive", message: "User blocked successfully", position: "top" });
+    notify({ type: "positive", message: "User blocked successfully", position: NOTIFICATION_POSITION });
     emit("userUpdated");
   } catch (err) {
     handleGenericAxiosError(err);
@@ -148,7 +149,7 @@ async function handleUnblockClick() {
     if (userInfo.value !== null) {
       userInfo.value.active = true;
     }
-    notify({ type: "positive", message: "User unblocked successfully", position: "top" });
+    notify({ type: "positive", message: "User unblocked successfully", position: NOTIFICATION_POSITION });
     emit("userUpdated");
   } catch (err) {
     handleGenericAxiosError(err);
@@ -176,7 +177,7 @@ async function handleResetClick() {
     notify({
       type: "negative",
       message: "Cannot reset user: User is not verified",
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
     return;
   }
@@ -200,7 +201,7 @@ async function handleResetClick() {
     notify({
       type: "positive",
       message: "User has been reset and invitation email sent",
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
     modelValue.value = false;
     emit("userUpdated");
@@ -248,7 +249,7 @@ async function submitPatch() {
 }
 
 function onSave() {
-  notify({ type: "positive", message: "User edited successfully", position: "top" });
+  notify({ type: "positive", message: "User edited successfully", position: NOTIFICATION_POSITION });
   modelValue.value = false;
   emit("userUpdated");
 }

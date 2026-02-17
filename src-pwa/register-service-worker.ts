@@ -1,5 +1,6 @@
 import { Notify } from "quasar";
 import { register } from "register-service-worker";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 
 // The ready(), registered(), cached(), updatefound() and updated()
 // events passes a ServiceWorkerRegistration instance in their arguments.
@@ -32,7 +33,7 @@ if (workerFile !== undefined) {
     updated(registration) {
       // Show a notification with the option to update
       Notify.create({
-        position: "top",
+        position: NOTIFICATION_POSITION,
         message: "App update available!",
         color: "info",
         icon: "browser_updated",

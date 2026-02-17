@@ -4,6 +4,7 @@ import AutoSelect from "components/AutoSelect.vue";
 import QuickCopyDropdown from "components/Password/QuickCopyDropdown.vue";
 import TheMovePasswordDialog from "components/Password/TheMovePasswordDialog.vue";
 import ThePatchSensitiveDataDialog from "components/Password/ThePatchSensitiveDataDialog.vue";
+import TotpDisplay from "components/Password/TotpDisplay.vue";
 import PermissionsAccess from "components/Permissions/PermissionsAccess.vue";
 import ThePatchPermissionsDialog from "components/ThePatchPermissionsDialog.vue";
 import UrlInput from "components/UrlInput.vue";
@@ -15,7 +16,9 @@ import { requiredRule } from "src/functions/validation-rules/required-rule";
 import PasswordService from "src/services/PasswordService";
 import type { PatchPasswordRequest } from "src/types/Requests/Password/PatchPasswordRequest";
 import type { GetPasswordResponse } from "src/types/Responses/Password/GetPasswordResponse";
+import type { TotpConfig } from "src/types/Totp/TotpConfig";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useVaultStore } from "stores/vault-store";
 import { onUnmounted, ref, watchEffect } from "vue";
 import { useRouter } from "vue-router";
@@ -66,9 +69,14 @@ const sensitiveData = ref<{
   password: string;
 } | null>(null);
 
-// Auto-hide timeout
-const autoHideTimeout = ref<NodeJS.Timeout | null>(null);
-const SENSITIVE_DATA_TIMEOUT = 10000; // 10 seconds
+// TOTP state
+const showTotpData = ref(false);
+const totpConfig = ref<TotpConfig | null>(null);
+
+// Auto-hide countdown
+const SENSITIVE_DATA_SECONDS = 10;
+const sensitiveDataRemaining = ref(0);
+let sensitiveDataIntervalId: ReturnType<typeof setInterval> | null = null;
 
 /* ============ HOOKS ============ */
 
@@ -99,36 +107,68 @@ watchEffect(() => {
   }
 });
 
-// Clean up timeout on component unmount
+// Clean up interval on component unmount
 onUnmounted(() => {
-  clearAutoHideTimeout();
+  stopAutoHideTimer();
 });
 
 /* =========== METHODS =========== */
 
-function clearAutoHideTimeout() {
-  if (autoHideTimeout.value) {
-    clearTimeout(autoHideTimeout.value);
-    autoHideTimeout.value = null;
+function stopAutoHideTimer() {
+  if (sensitiveDataIntervalId !== null) {
+    clearInterval(sensitiveDataIntervalId);
+    sensitiveDataIntervalId = null;
   }
 }
 
 function startAutoHideTimer() {
-  clearAutoHideTimeout();
-  autoHideTimeout.value = setTimeout(() => {
-    hideSensitiveData();
-    notify({
-      type: "info",
-      message: "Sensitive data automatically hidden for security",
-      position: "top",
-    });
-  }, SENSITIVE_DATA_TIMEOUT);
+  stopAutoHideTimer();
+  sensitiveDataRemaining.value = SENSITIVE_DATA_SECONDS;
+
+  sensitiveDataIntervalId = setInterval(() => {
+    sensitiveDataRemaining.value--;
+
+    if (sensitiveDataRemaining.value <= 0) {
+      hideSensitiveData();
+      notify({
+        type: "info",
+        message: "Sensitive data automatically hidden for security",
+        position: NOTIFICATION_POSITION,
+      });
+    }
+  }, 1000);
 }
 
 function hideSensitiveData() {
   showEncryptedData.value = false;
   sensitiveData.value = null;
-  clearAutoHideTimeout();
+  stopAutoHideTimer();
+}
+
+function hideTotpData() {
+  showTotpData.value = false;
+  totpConfig.value = null;
+}
+
+async function onTotpToggle() {
+  if (showTotpData.value) {
+    hideTotpData();
+    return;
+  }
+
+  await passwordAccess.accessTotpData(props.passwordId, {
+    title: "View TOTP Code",
+    subtitle: `Enter your password to view the TOTP code for ${localPasswordInfo.value.title}`,
+    onSuccess: (data) => {
+      totpConfig.value = data;
+      showTotpData.value = true;
+    },
+    onError: (error) => {
+      if (error.message !== "Password confirmation cancelled") {
+        console.error("Failed to load TOTP data:", error);
+      }
+    },
+  });
 }
 
 async function savePassword() {
@@ -206,19 +246,19 @@ async function copyToClipboard(text: string, label: string) {
     notify({
       type: "positive",
       message: `${label} copied to clipboard`,
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
   } catch {
     notify({
       type: "negative",
       message: `Failed to copy ${label.toLowerCase()}`,
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
   }
 }
 
 function onSave() {
-  notify({ type: "positive", message: "Password edited successfully", position: "top" });
+  notify({ type: "positive", message: "Password edited successfully", position: NOTIFICATION_POSITION });
   editMode.value = false;
   isSaving.value = false;
   window.dispatchEvent(new CustomEvent("vault:reload"));
@@ -262,7 +302,7 @@ async function handleDeleteClick() {
       subtitle: `Enter your password to delete the password "${localPasswordInfo.value.title}"`,
       allowCaching: false,
       onSuccess: () => {
-        notify({ type: "positive", message: "Password deleted successfully", position: "top" });
+        notify({ type: "positive", message: "Password deleted successfully", position: NOTIFICATION_POSITION });
         window.dispatchEvent(new CustomEvent("vault:reload"));
         void $router.push(`/vault/${props.vaultId}`);
       },
@@ -430,25 +470,53 @@ function onUpdateDescription(value: string) {
 
       <q-card-section v-show="!editMode">
         <div class="row items-center">
-          <div class="text-h6 q-mr-sm">Encrypted data</div>
+          <div class="inline-block q-mr-sm">
+            <div class="text-h6">Encrypted data</div>
+            <q-linear-progress
+              v-if="showEncryptedData"
+              :value="sensitiveDataRemaining / SENSITIVE_DATA_SECONDS"
+              color="primary"
+              track-color="grey-3"
+              rounded
+              class="sensitive-data-timer"
+            />
+          </div>
           <q-btn
-            v-show="!passwordAccess.isLoadingSensitiveData.value"
             dense
             flat
             round
             :icon="showEncryptedData ? 'visibility_off' : 'visibility'"
             :aria-label="showEncryptedData ? 'Hide Encrypted Data' : 'Show Encrypted Data'"
+            :loading="passwordAccess.isLoadingSensitiveData.value"
             :disable="editMode"
             class="q-mr-sm"
             @click="onVisibilityToggle"
           >
             <q-tooltip>View sensitive data</q-tooltip>
           </q-btn>
-          <q-spinner v-show="passwordAccess.isLoadingSensitiveData.value" size="sm" class="q-mr-sm" />
+          <q-btn
+            v-if="localPasswordInfo.hasTotp === true"
+            dense
+            flat
+            round
+            :icon="showTotpData ? 'timer_off' : 'timer'"
+            :aria-label="showTotpData ? 'Hide TOTP Code' : 'Show TOTP Code'"
+            :loading="passwordAccess.isLoadingTotpData.value"
+            :disable="editMode"
+            class="q-mr-sm"
+            @click="onTotpToggle"
+          >
+            <q-tooltip>{{ showTotpData ? "Hide TOTP code" : "View TOTP code" }}</q-tooltip>
+          </q-btn>
           <q-btn flat dense round icon="edit" class="q-mr-sm" @click="showPatchSensitiveDataDialog = true">
             <q-tooltip>Edit sensitive data</q-tooltip>
           </q-btn>
-          <QuickCopyDropdown :password-id="passwordId" :password-title="localPasswordInfo.title" />
+          <QuickCopyDropdown
+            :password-id="passwordId"
+            :password-title="localPasswordInfo.title"
+            :has-totp="localPasswordInfo.hasTotp === true"
+            :totp-period="localPasswordInfo.totpPeriod"
+          />
         </div>
 
         <div v-if="showEncryptedData && sensitiveData" class="q-mt-md q-gutter-y-md">
@@ -485,12 +553,9 @@ function onUpdateDescription(value: string) {
               </template>
             </q-input>
           </div>
-
-          <div class="text-caption row text-grey-6 q-mt-md items-center">
-            <q-icon name="info" class="q-mr-xs" />
-            Sensitive data will automatically be hidden after 10 seconds for security.
-          </div>
         </div>
+
+        <TotpDisplay v-if="showTotpData && totpConfig" :totp-config="totpConfig" @close="hideTotpData" />
       </q-card-section>
 
       <template v-if="!editMode">
@@ -537,6 +602,7 @@ function onUpdateDescription(value: string) {
     v-model="showPatchSensitiveDataDialog"
     :password-id="passwordId"
     :password-title="passwordInfo.title"
+    :has-totp="localPasswordInfo.hasTotp"
     @sensitive-data-updated="emit('sensitive-data-updated')"
   />
 
@@ -550,4 +616,8 @@ function onUpdateDescription(value: string) {
   />
 </template>
 
-<style scoped lang="scss"></style>
+<style scoped lang="scss">
+.sensitive-data-timer {
+  height: 4px;
+}
+</style>

@@ -15,6 +15,7 @@ import type { PatchVaultRequest } from "src/types/Requests/Vault/PatchVaultReque
 import type { GetVaultResponse } from "src/types/Responses/Vault/GetVaultResponse";
 import type { PatchVaultResponse } from "src/types/Responses/Vault/PatchVaultResponse";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useAuthStore } from "stores/auth-store";
 import { ref, watchEffect } from "vue";
 import { useRouter } from "vue-router";
@@ -130,7 +131,7 @@ function arraysEqual(a: string[] | null, b: string[] | null): boolean {
 }
 
 function onSave() {
-  notify({ type: "positive", message: "Vault edited successfully", position: "top" });
+  notify({ type: "positive", message: "Vault edited successfully", position: NOTIFICATION_POSITION });
   editMode.value = false;
   isSaving.value = false;
   window.dispatchEvent(new CustomEvent("vault:reload"));
@@ -168,7 +169,7 @@ async function handleDeleteClick() {
       subtitle: `Enter your password to delete vault "${props.vaultInfo.name}"`,
       allowCaching: false,
       onSuccess: () => {
-        notify({ type: "positive", message: "Vault deleted successfully", position: "top" });
+        notify({ type: "positive", message: "Vault deleted successfully", position: NOTIFICATION_POSITION });
         window.dispatchEvent(new CustomEvent("vault:reload"));
         void $router.push("/");
       },

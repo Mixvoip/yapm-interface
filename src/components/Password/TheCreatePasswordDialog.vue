@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TotpSecretKeyInput from "components/Password/TotpSecretKeyInput.vue";
 import PermissionSelect from "components/PermissionSelect.vue";
 import UrlInput from "components/UrlInput.vue";
 import { useQuasar, type ValidationRule } from "quasar";
@@ -10,9 +11,13 @@ import type { FolderWithGroups } from "src/types/Folder/FolderWithGroups";
 import type { CreatePasswordRequest } from "src/types/Requests/Password/CreatePasswordRequest";
 import type { RequestPasswordGroupPermission } from "src/types/Requests/Password/RequestPasswordGroupPermission";
 import type { UserPermissionDto } from "src/types/Requests/User/UserPermissionDto";
+import { TotpAlgorithm } from "src/types/Totp/TotpAlgorithm";
+import { TotpDigits } from "src/types/Totp/TotpDigits";
+import { TotpPeriod } from "src/types/Totp/TotpPeriod";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useVaultStore } from "stores/vault-store";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 /* ============ PROPS ============ */
 
@@ -31,6 +36,8 @@ const emit = defineEmits<{ passwordCreated: [id: string] }>();
 const { notify } = useQuasar();
 const { getVault } = useVaultStore();
 
+const isPrivateVault = computed(() => getVault(vaultId)?.private ?? false);
+
 /* ============= REFS ============ */
 
 const form = ref<CreatePasswordRequest>({
@@ -48,11 +55,18 @@ const form = ref<CreatePasswordRequest>({
 const loading = ref(false);
 const username = ref<string | null>(null);
 const password = ref<string | null>(null);
+const passwordVisible = ref(false);
 const externalIdRules = ref<ValidationRule[]>([]);
 const locationRules = ref<ValidationRule[]>([]);
 const targetRules = ref<ValidationRule[]>([]);
 const groups = ref<RequestPasswordGroupPermission[]>([]);
 const userPermissions = ref<UserPermissionDto[]>([]);
+
+// TOTP fields
+const totpSecretKey = ref("");
+const totpAlgorithm = ref<TotpAlgorithm>(TotpAlgorithm.Sha1);
+const totpPeriod = ref<TotpPeriod>(TotpPeriod.Thirty);
+const totpDigits = ref<TotpDigits>(TotpDigits.Six);
 
 /* ============ HOOKS ============ */
 
@@ -72,9 +86,20 @@ async function submit() {
     form.value.encryptedPassword = await encryptionService.encryptForServer(password.value);
     form.value.groups = groups.value;
     form.value.userPermissions = userPermissions.value.length > 0 ? userPermissions.value : undefined;
+
+    // Include TOTP data if secret key is provided
+    if (totpSecretKey.value.trim() !== "") {
+      form.value.totp = {
+        encryptedSecretKey: await encryptionService.encryptForServer(totpSecretKey.value.trim()),
+        algorithm: totpAlgorithm.value,
+        period: totpPeriod.value,
+        digits: totpDigits.value,
+      };
+    }
+
     const res = await PasswordService.createPassword(form.value);
     const createdPasswordId = res.data.id;
-    notify({ type: "positive", message: "Password created successfully", position: "top" });
+    notify({ type: "positive", message: "Password created successfully", position: NOTIFICATION_POSITION });
     modelValue.value = false;
     emit("passwordCreated", createdPasswordId);
     window.dispatchEvent(new CustomEvent("vault:reload"));
@@ -163,100 +188,109 @@ function onHide() {
 
   password.value = null;
   username.value = null;
+  passwordVisible.value = false;
   groups.value = [];
   userPermissions.value = [];
+
+  // Reset TOTP fields
+  totpSecretKey.value = "";
+  totpAlgorithm.value = TotpAlgorithm.Sha1;
+  totpPeriod.value = TotpPeriod.Thirty;
+  totpDigits.value = TotpDigits.Six;
 }
 </script>
 
 <template>
   <q-dialog v-model="modelValue" @before-show="beforeShow" @hide="onHide">
-    <my-q-card>
+    <my-q-card :class="{ 'card--narrow': isPrivateVault }" class="padding">
       <q-card-section>
         <h6>Create a new password</h6>
       </q-card-section>
       <q-card-section>
         <my-q-form @submit.prevent="submit">
-          <div class="row q-col-gutter-sm">
-            <q-input
-              v-model="form.title"
-              label="Title"
-              filled
-              lazy-rules="ondemand"
-              :rules="[requiredRule]"
-              maxlength="255"
-              autofocus
-              class="col-12"
-            />
+          <div class="row q-col-gutter-md">
+            <!-- First column: Basic fields and Description -->
+            <div :class="isPrivateVault ? 'col-12' : 'col-12 col-md-6'">
+              <div class="column">
+                <q-input
+                  v-model="form.title"
+                  label="Title"
+                  filled
+                  lazy-rules="ondemand"
+                  :rules="[requiredRule]"
+                  maxlength="255"
+                  autofocus
+                  bottom-slots
+                />
 
-            <q-input
-              v-model="username"
-              label="Username"
-              filled
-              type="text"
-              maxlength="255"
-              bottom-slots
-              class="col-6"
-            />
+                <q-input v-model="username" label="Username" filled type="text" maxlength="255" bottom-slots />
 
-            <q-input
-              v-model="password"
-              label="Password"
-              filled
-              type="password"
-              lazy-rules="ondemand"
-              :rules="[requiredRule]"
-              class="col-6"
-            />
+                <q-input
+                  v-model="password"
+                  label="Password"
+                  filled
+                  :type="passwordVisible ? 'text' : 'password'"
+                  lazy-rules="ondemand"
+                  :rules="[requiredRule]"
+                  bottom-slots
+                >
+                  <template #append>
+                    <q-icon
+                      :name="passwordVisible ? 'visibility_off' : 'visibility'"
+                      class="cursor-pointer"
+                      @click="passwordVisible = !passwordVisible"
+                    />
+                  </template>
+                </q-input>
 
-            <UrlInput
-              v-model="form.target"
-              :rules="targetRules"
-              lazy-rules="ondemand"
-              bottom-slots
-              filled
-              class="col-12"
-            />
+                <TotpSecretKeyInput
+                  v-model:secret-key="totpSecretKey"
+                  v-model:algorithm="totpAlgorithm"
+                  v-model:period="totpPeriod"
+                  v-model:digits="totpDigits"
+                />
 
-            <q-input
-              v-model="form.externalId"
-              label="External id"
-              type="text"
-              lazy-rules="ondemand"
-              :rules="externalIdRules"
-              filled
-              maxlength="255"
-              bottom-slots
-              class="col-6"
-            />
+                <UrlInput v-model="form.target" :rules="targetRules" lazy-rules="ondemand" filled bottom-slots />
 
-            <q-input
-              v-model="form.location"
-              label="Location"
-              filled
-              lazy-rules="ondemand"
-              :rules="locationRules"
-              maxlength="255"
-              bottom-slots
-              class="col-6"
-            />
+                <q-input
+                  v-model="form.externalId"
+                  label="External id"
+                  type="text"
+                  lazy-rules="ondemand"
+                  :rules="externalIdRules"
+                  filled
+                  maxlength="255"
+                  bottom-slots
+                />
 
-            <div class="q-mb-lg col-12">
-              <q-editor
-                :model-value="form.description ?? ''"
-                placeholder="Add a description"
-                @update:model-value="form.description = $event"
-              />
+                <q-input
+                  v-model="form.location"
+                  label="Location"
+                  filled
+                  lazy-rules="ondemand"
+                  :rules="locationRules"
+                  maxlength="255"
+                  bottom-slots
+                />
+
+                <q-editor
+                  :model-value="form.description ?? ''"
+                  placeholder="Add a description"
+                  @update:model-value="form.description = $event"
+                />
+              </div>
             </div>
 
-            <PermissionSelect
-              v-if="!getVault(vaultId)?.private"
-              v-model:groups="groups"
-              v-model:users="userPermissions"
-              :loading="loading"
-              require-at-least-one-group-or-user
-              require-at-least-one-write
-              class="col-12"
-            />
+            <!-- Second column: Permissions (only for non-private vaults) -->
+            <div v-if="!isPrivateVault" class="col-12 col-md-6">
+              <PermissionSelect
+                v-model:groups="groups"
+                v-model:users="userPermissions"
+                :loading="loading"
+                require-at-least-one-group-or-user
+                require-at-least-one-write
+              />
+            </div>
           </div>
 
           <q-card-actions align="right">
@@ -271,12 +305,16 @@ function onHide() {
 
 <style scoped lang="scss">
 .q-card {
-  width: 700px;
-}
+  width: 1000px;
+  max-width: 95vw;
 
-.flex-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
+  &.padding {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  &.card--narrow {
+    width: 500px;
+  }
 }
 </style>

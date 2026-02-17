@@ -9,6 +9,7 @@ import type { GroupWithUsersAndMangers } from "src/types/Group/GroupWithUsersAnd
 import type { PatchGroupRequest } from "src/types/Requests/Group/PatchGroupRequest";
 import type { UserMinimised } from "src/types/User/UserMinimised";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useAuthStore } from "stores/auth-store";
 import { computed, ref } from "vue";
 
@@ -206,7 +207,7 @@ async function submitPatch(): Promise<void> {
 }
 
 function onSave() {
-  notify({ type: "positive", message: "Group edited successfully", position: "top" });
+  notify({ type: "positive", message: "Group edited successfully", position: NOTIFICATION_POSITION });
   modelValue.value = false;
   emit("groupUpdated");
 }
@@ -232,7 +233,7 @@ async function handleDeleteClick() {
       subtitle: `Enter your password to delete the group "${groupInfo.value?.name}"`,
       allowCaching: false,
       onSuccess: () => {
-        notify({ type: "positive", message: "Group deleted successfully", position: "top" });
+        notify({ type: "positive", message: "Group deleted successfully", position: NOTIFICATION_POSITION });
         modelValue.value = false;
         emit("groupUpdated");
       },

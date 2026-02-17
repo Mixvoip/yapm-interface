@@ -22,41 +22,51 @@ const props = withDefaults(
     requireAtLeastOneGroupOrUser?: boolean;
     requireAtLeastOneWrite?: boolean;
     requireAtLeastTwoUsersIfNoGroups?: boolean;
-    hideUsers?: boolean;
     entityType?: "password" | "folder" | "vault";
+    inline?: boolean;
   }>(),
   {
     loading: false,
     requireAtLeastOneGroupOrUser: false,
     requireAtLeastOneWrite: false,
     requireAtLeastTwoUsersIfNoGroups: false,
-    hideUsers: false,
     entityType: "password",
+    inline: false,
   }
 );
 
 /* ========= LOCAL SCOPE ========= */
 
-const sortedGroups = computed(() => {
-  return [...groupsModel.value].sort((a, b) => PermissionHandler.compareGroups(a, b));
+const filteredGroups = computed(() => {
+  let result = groups.value;
+
+  if (showSelectedGroupsOnly.value) {
+    const selectedIds = new Set(groupsModel.value.map((g) => g.groupId));
+    result = result.filter((g) => selectedIds.has(g.id));
+  }
+
+  if (groupSearch.value) {
+    const needle = groupSearch.value.toLowerCase();
+    result = result.filter((g) => g.name.toLowerCase().includes(needle));
+  }
+
+  return result;
 });
 
-const sortedUsers = computed(() => {
-  return [...usersModel.value].sort((a, b) => {
-    // Sort by canWrite (write first)
-    if (a.canWrite !== b.canWrite) {
-      return a.canWrite ? -1 : 1;
-    }
-    return 0;
-  });
-});
+const filteredUsers = computed(() => {
+  let result = users.value;
 
-const selectedGroupIds = computed(() => {
-  return sortedGroups.value.map((g) => g.groupId);
-});
+  if (showSelectedUsersOnly.value) {
+    const selectedIds = new Set(usersModel.value.map((u) => u.userId));
+    result = result.filter((u) => selectedIds.has(u.id));
+  }
 
-const selectedUserIds = computed(() => {
-  return sortedUsers.value.map((u) => u.userId);
+  if (userSearch.value) {
+    const needle = userSearch.value.toLowerCase();
+    result = result.filter((u) => u.username.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle));
+  }
+
+  return result;
 });
 
 const isLoading = computed(() => {
@@ -93,8 +103,10 @@ const users = ref<UserMinimised[]>([]);
 const initialGroups = ref<RequestGroupPermission[]>([]);
 const initialUsers = ref<RequestUserPermission[]>([]);
 const internalLoading = ref(false);
-const filteredGroups = ref<GroupMinimised[]>([]);
-const filteredUsers = ref<UserMinimised[]>([]);
+const groupSearch = ref("");
+const userSearch = ref("");
+const showSelectedGroupsOnly = ref(false);
+const showSelectedUsersOnly = ref(false);
 
 /* ============ HOOKS ============ */
 
@@ -105,6 +117,7 @@ onMounted(() => {
 });
 
 /* =========== METHODS =========== */
+
 function cloneGroups(src: readonly RequestGroupPermission[] = []): RequestGroupPermission[] {
   return src.map((g) => {
     const raw = toRaw(g);
@@ -134,14 +147,9 @@ async function loadData() {
   internalLoading.value = true;
 
   try {
-    const [groupsRes, usersRes] = await Promise.all([
-      GroupService.getGroupsList(),
-      props.hideUsers ? Promise.resolve({ data: [] }) : UserService.getUsersList("", true),
-    ]);
+    const [groupsRes, usersRes] = await Promise.all([GroupService.getGroupsList(), UserService.getUsersList("", true)]);
     groups.value = groupsRes.data;
-    filteredGroups.value = groupsRes.data;
     users.value = usersRes.data;
-    filteredUsers.value = usersRes.data;
   } catch (err) {
     handleGenericAxiosError(err);
   } finally {
@@ -150,44 +158,16 @@ async function loadData() {
 }
 
 // Group methods
-function filterGroups(val: string, update: (fn: () => void) => void) {
-  update(() => {
-    if (val === "") {
-      filteredGroups.value = groups.value;
-    } else {
-      const needle = val.toLowerCase();
-      filteredGroups.value = groups.value.filter((g) => g.name.toLowerCase().includes(needle));
-    }
-  });
-}
-
 function addGroupWithPermission(groupId: string, canWrite: boolean) {
-  const updatedGroups = [...(groupsModel.value || [])];
-  const otherGroups = updatedGroups.filter((g) => g.groupId !== groupId);
-  let newGroup: RequestGroupPermission;
-  if (needsPartial.value) {
-    newGroup = { groupId: groupId, canWrite: canWrite, partial: false };
-  } else {
-    newGroup = { groupId: groupId, canWrite: canWrite };
-  }
-  otherGroups.push(newGroup);
-  groupsModel.value = otherGroups;
+  const otherGroups = (groupsModel.value || []).filter((g) => g.groupId !== groupId);
+  const newGroup: RequestGroupPermission = needsPartial.value
+    ? { groupId, canWrite, partial: false }
+    : { groupId, canWrite };
+  groupsModel.value = [...otherGroups, newGroup];
 }
 
 function removeGroup(groupId: string) {
   groupsModel.value = (groupsModel.value || []).filter((g) => g.groupId !== groupId);
-}
-
-function getGroupName(groupId: string): string {
-  return groups.value.find((g) => g.id === groupId)?.name ?? groupId;
-}
-
-function getGroupWriteAccess(groupId: string): boolean {
-  return groupsModel.value?.find((g) => g.groupId === groupId)?.canWrite ?? false;
-}
-
-function isGroupSelected(groupId: string): boolean {
-  return groupsModel.value?.some((g) => g.groupId === groupId) ?? false;
 }
 
 function isGroupPartial(groupId: string): boolean {
@@ -198,67 +178,60 @@ function isGroupPartial(groupId: string): boolean {
   return hasPartial(group) && group.partial;
 }
 
-function getGroupPermissionLabel(groupId: string) {
-  const canWrite = getGroupWriteAccess(groupId);
-  return PermissionHandler.getLabel(canWrite);
-}
-
-function getGroupPermissionIcon(groupId: string | boolean) {
-  let canWrite;
-  if (typeof groupId === "string") {
-    canWrite = getGroupWriteAccess(groupId);
-  } else {
-    canWrite = groupId;
-  }
+function getPermissionIcon(canWrite: boolean) {
   return PermissionHandler.getIcon(canWrite);
 }
 
-function getGroupPermissionColor(groupId: string) {
-  const canWrite = getGroupWriteAccess(groupId);
-  return PermissionHandler.getColor(canWrite);
+function resetGroups() {
+  groupsModel.value = cloneGroups(initialGroups.value);
+}
+
+function resetUsers() {
+  usersModel.value = cloneUsers(initialUsers.value);
+}
+
+function getGroupPermission(groupId: string): boolean | null {
+  const group = groupsModel.value.find((g) => g.groupId === groupId);
+  return group ? group.canWrite : null;
+}
+
+function isGroupSelectedWithPermission(groupId: string, canWrite: boolean): boolean {
+  const permission = getGroupPermission(groupId);
+  return permission !== null && permission === canWrite;
+}
+
+function toggleGroupPermission(groupId: string, canWrite: boolean) {
+  const currentPermission = getGroupPermission(groupId);
+  const isPartial = isGroupPartial(groupId);
+
+  if (currentPermission === canWrite) {
+    if (isPartial) {
+      // Same permission clicked but partial - remove partial flag
+      groupsModel.value = groupsModel.value.map((g) => (g.groupId === groupId ? { ...g, partial: false } : g));
+    } else {
+      // Same permission clicked and not partial - remove
+      removeGroup(groupId);
+    }
+  } else if (currentPermission !== null) {
+    // Different permission - update and remove partial
+    groupsModel.value = groupsModel.value.map((g) => (g.groupId === groupId ? { ...g, canWrite, partial: false } : g));
+  } else {
+    // Not selected - add
+    addGroupWithPermission(groupId, canWrite);
+  }
 }
 
 // User methods
-function filterUsers(val: string, update: (fn: () => void) => void) {
-  update(() => {
-    if (val === "") {
-      filteredUsers.value = users.value;
-    } else {
-      const needle = val.toLowerCase();
-      filteredUsers.value = users.value.filter(
-        (u) => u.username.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle)
-      );
-    }
-  });
-}
-
 function addUserWithPermission(userId: string, canWrite: boolean) {
-  const updatedUsers = [...(usersModel.value || [])];
-  const otherUsers = updatedUsers.filter((u) => u.userId !== userId);
-  let newUser: RequestUserPermission;
-  if (needsPartial.value) {
-    newUser = { userId: userId, canWrite: canWrite, partial: false };
-  } else {
-    newUser = { userId: userId, canWrite: canWrite };
-  }
-  otherUsers.push(newUser);
-  usersModel.value = otherUsers;
+  const otherUsers = (usersModel.value || []).filter((u) => u.userId !== userId);
+  const newUser: RequestUserPermission = needsPartial.value
+    ? { userId, canWrite, partial: false }
+    : { userId, canWrite };
+  usersModel.value = [...otherUsers, newUser];
 }
 
 function removeUser(userId: string) {
   usersModel.value = (usersModel.value || []).filter((u) => u.userId !== userId);
-}
-
-function getUserName(userId: string): string {
-  return users.value.find((u) => u.id === userId)?.username ?? userId;
-}
-
-function getUserWriteAccess(userId: string): boolean {
-  return usersModel.value?.find((u) => u.userId === userId)?.canWrite ?? false;
-}
-
-function isUserSelected(userId: string): boolean {
-  return usersModel.value?.some((u) => u.userId === userId) ?? false;
 }
 
 function isUserPartial(userId: string): boolean {
@@ -269,24 +242,35 @@ function isUserPartial(userId: string): boolean {
   return hasUserPartial(user) && user.partial;
 }
 
-function getUserPermissionLabel(userId: string) {
-  const canWrite = getUserWriteAccess(userId);
-  return PermissionHandler.getLabel(canWrite);
+function getUserPermission(userId: string): boolean | null {
+  const user = usersModel.value.find((u) => u.userId === userId);
+  return user ? user.canWrite : null;
 }
 
-function getUserPermissionIcon(userId: string | boolean) {
-  let canWrite;
-  if (typeof userId === "string") {
-    canWrite = getUserWriteAccess(userId);
+function isUserSelectedWithPermission(userId: string, canWrite: boolean): boolean {
+  const permission = getUserPermission(userId);
+  return permission !== null && permission === canWrite;
+}
+
+function toggleUserPermission(userId: string, canWrite: boolean) {
+  const currentPermission = getUserPermission(userId);
+  const isPartial = isUserPartial(userId);
+
+  if (currentPermission === canWrite) {
+    if (isPartial) {
+      // Same permission clicked but partial - remove partial flag
+      usersModel.value = usersModel.value.map((u) => (u.userId === userId ? { ...u, partial: false } : u));
+    } else {
+      // Same permission clicked and not partial - remove
+      removeUser(userId);
+    }
+  } else if (currentPermission !== null) {
+    // Different permission - update and remove partial
+    usersModel.value = usersModel.value.map((u) => (u.userId === userId ? { ...u, canWrite, partial: false } : u));
   } else {
-    canWrite = userId;
+    // Not selected - add
+    addUserWithPermission(userId, canWrite);
   }
-  return PermissionHandler.getIcon(canWrite);
-}
-
-function getUserPermissionColor(userId: string) {
-  const canWrite = getUserWriteAccess(userId);
-  return PermissionHandler.getColor(canWrite);
 }
 
 defineExpose({
@@ -297,199 +281,204 @@ defineExpose({
 
 <template>
   <div class="permission-select">
-    <!-- Groups Select -->
-    <q-select
-      :model-value="selectedGroupIds"
-      :options="filteredGroups"
-      label="Groups"
-      option-label="name"
-      option-value="id"
-      use-chips
-      multiple
-      filled
-      use-input
-      input-debounce="300"
-      :loading="isLoading"
-      popup-content-class="select-list-popup"
-      behavior="menu"
-      @filter="filterGroups"
-    >
-      <template #append>
-        <my-q-btn icon="refresh" @click.stop.prevent="reset" />
-        <q-tooltip>Reset selection</q-tooltip>
-      </template>
+    <div :class="props.inline ? 'row q-col-gutter-md' : ''">
+      <!-- Groups Section -->
+      <div :class="props.inline ? 'col-12 col-md-6' : ''">
+        <div class="permission-section">
+          <div class="section-header">
+            <span class="text-subtitle2">Groups</span>
+            <div class="header-actions">
+              <q-badge
+                :label="groupsModel.length"
+                :color="showSelectedGroupsOnly ? 'secondary' : 'primary'"
+                class="q-mr-sm cursor-pointer"
+                @click="showSelectedGroupsOnly = !showSelectedGroupsOnly"
+              >
+                <q-tooltip>{{ showSelectedGroupsOnly ? "Show all" : "Show selected only" }}</q-tooltip>
+              </q-badge>
+              <q-btn flat dense size="sm" icon="refresh" @click="resetGroups">
+                <q-tooltip>Reset selection</q-tooltip>
+              </q-btn>
+            </div>
+          </div>
 
-      <template #selected-item="scope">
-        <q-chip
-          removable
-          @remove="removeGroup(scope.opt)"
-          :color="getGroupPermissionColor(scope.opt)"
-          text-color="white"
-          :outline="isGroupPartial(scope.opt)"
-          class="q-ma-xs"
-        >
-          {{ getGroupName(scope.opt) }}
-          <q-icon :name="getGroupPermissionIcon(scope.opt)" size="xs" class="q-ml-xs" />
-          <q-tooltip>
-            {{ getGroupPermissionLabel(scope.opt) }}
-            <template v-if="isGroupPartial(scope.opt)">- partial access</template>
-          </q-tooltip>
-        </q-chip>
-      </template>
+          <q-input v-model="groupSearch" dense outlined placeholder="Search groups..." class="search-input">
+            <template #prepend>
+              <q-icon name="search" size="xs" />
+            </template>
+            <template v-if="groupSearch" #append>
+              <q-icon name="close" size="xs" class="cursor-pointer" @click="groupSearch = ''" />
+            </template>
+          </q-input>
 
-      <template #option="scope">
-        <q-item v-bind="scope.itemProps" :clickable="false">
-          <q-item-section>
-            <q-item-label>{{ scope.opt.name }}</q-item-label>
-          </q-item-section>
-          <q-item-section class="flex-row q-gutter-xs">
-            <q-btn
-              round
-              flat
-              size="sm"
-              :icon="getGroupPermissionIcon(false)"
-              class="cursor-pointer"
-              :class="
-                isGroupSelected(scope.opt.id) && !getGroupWriteAccess(scope.opt.id) ? 'text-primary' : 'not-selected'
-              "
-              @click.stop="addGroupWithPermission(scope.opt.id, false)"
-            >
-              <q-tooltip>Add with read permission</q-tooltip>
-            </q-btn>
-            <q-btn
-              round
-              flat
-              size="sm"
-              :icon="getGroupPermissionIcon(true)"
-              class="cursor-pointer"
-              :class="
-                isGroupSelected(scope.opt.id) && getGroupWriteAccess(scope.opt.id) ? 'text-primary' : 'not-selected'
-              "
-              @click.stop="addGroupWithPermission(scope.opt.id, true)"
-            >
-              <q-tooltip>Add with write permission</q-tooltip>
-            </q-btn>
-          </q-item-section>
-        </q-item>
-      </template>
+          <div class="permission-list">
+            <div v-if="isLoading" class="permission-list-empty">
+              <q-spinner size="sm" />
+            </div>
+            <div v-else-if="filteredGroups.length === 0" class="permission-list-empty text-grey">No groups found</div>
+            <q-list v-else dense>
+              <q-item v-for="group in filteredGroups" :key="group.id" dense>
+                <q-item-section>
+                  <q-item-label>
+                    {{ group.name }}
+                    <q-badge v-if="isGroupPartial(group.id)" label="partial" color="warning" class="q-ml-xs" />
+                  </q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <div class="permission-buttons">
+                    <q-btn
+                      flat
+                      dense
+                      size="sm"
+                      :icon="getPermissionIcon(false)"
+                      :color="isGroupSelectedWithPermission(group.id, false) ? 'primary' : undefined"
+                      @click="toggleGroupPermission(group.id, false)"
+                    >
+                      <q-tooltip>Read only</q-tooltip>
+                    </q-btn>
+                    <q-btn
+                      flat
+                      dense
+                      size="sm"
+                      :icon="getPermissionIcon(true)"
+                      :color="isGroupSelectedWithPermission(group.id, true) ? 'primary' : undefined"
+                      @click="toggleGroupPermission(group.id, true)"
+                    >
+                      <q-tooltip>Read &amp; Write</q-tooltip>
+                    </q-btn>
+                  </div>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </div>
+        </div>
+      </div>
 
-      <template #no-option>
-        <q-item>
-          <q-item-section class="text-grey">No groups found</q-item-section>
-        </q-item>
-      </template>
-    </q-select>
+      <!-- Users Section -->
+      <div :class="props.inline ? 'col-12 col-md-6' : 'q-mt-md'">
+        <div class="permission-section">
+          <div class="section-header">
+            <span class="text-subtitle2">Users</span>
+            <div class="header-actions">
+              <q-badge
+                :label="usersModel.length"
+                :color="showSelectedUsersOnly ? 'secondary' : 'primary'"
+                class="q-mr-sm cursor-pointer"
+                @click="showSelectedUsersOnly = !showSelectedUsersOnly"
+              >
+                <q-tooltip>{{ showSelectedUsersOnly ? "Show all" : "Show selected only" }}</q-tooltip>
+              </q-badge>
+              <q-btn flat dense size="sm" icon="refresh" @click="resetUsers">
+                <q-tooltip>Reset selection</q-tooltip>
+              </q-btn>
+            </div>
+          </div>
 
-    <!-- Users Select -->
-    <q-select
-      v-if="!props.hideUsers"
-      :model-value="selectedUserIds"
-      :options="filteredUsers"
-      label="Users"
-      option-label="username"
-      option-value="id"
-      use-chips
-      multiple
-      filled
-      use-input
-      input-debounce="300"
-      :loading="isLoading"
-      popup-content-class="select-list-popup"
-      behavior="menu"
-      class="q-mt-md"
-      @filter="filterUsers"
-    >
-      <template #append>
-        <my-q-btn icon="refresh" @click.stop.prevent="reset" />
-        <q-tooltip>Reset selection</q-tooltip>
-      </template>
+          <q-input v-model="userSearch" dense outlined placeholder="Search users..." class="search-input">
+            <template #prepend>
+              <q-icon name="search" size="xs" />
+            </template>
+            <template v-if="userSearch" #append>
+              <q-icon name="close" size="xs" class="cursor-pointer" @click="userSearch = ''" />
+            </template>
+          </q-input>
 
-      <template #selected-item="scope">
-        <q-chip
-          removable
-          @remove="removeUser(scope.opt)"
-          :color="getUserPermissionColor(scope.opt)"
-          text-color="white"
-          :outline="isUserPartial(scope.opt)"
-          class="q-ma-xs"
-        >
-          {{ getUserName(scope.opt) }}
-          <q-icon :name="getUserPermissionIcon(scope.opt)" size="xs" class="q-ml-xs" />
-          <q-tooltip>
-            {{ getUserPermissionLabel(scope.opt) }}
-            <template v-if="isUserPartial(scope.opt)">- partial access</template>
-          </q-tooltip>
-        </q-chip>
-      </template>
+          <div class="permission-list">
+            <div v-if="isLoading" class="permission-list-empty">
+              <q-spinner size="sm" />
+            </div>
+            <div v-else-if="filteredUsers.length === 0" class="permission-list-empty text-grey">No users found</div>
+            <q-list v-else dense>
+              <q-item v-for="user in filteredUsers" :key="user.id" dense>
+                <q-item-section>
+                  <q-item-label>
+                    {{ user.username }}
+                    <q-badge v-if="isUserPartial(user.id)" label="partial" color="warning" class="q-ml-xs" />
+                  </q-item-label>
+                  <q-item-label caption>{{ user.email }}</q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <div class="permission-buttons">
+                    <q-btn
+                      flat
+                      dense
+                      size="sm"
+                      :icon="getPermissionIcon(false)"
+                      :color="isUserSelectedWithPermission(user.id, false) ? 'primary' : undefined"
+                      @click="toggleUserPermission(user.id, false)"
+                    >
+                      <q-tooltip>Read only</q-tooltip>
+                    </q-btn>
+                    <q-btn
+                      flat
+                      dense
+                      size="sm"
+                      :icon="getPermissionIcon(true)"
+                      :color="isUserSelectedWithPermission(user.id, true) ? 'primary' : undefined"
+                      @click="toggleUserPermission(user.id, true)"
+                    >
+                      <q-tooltip>Read &amp; Write</q-tooltip>
+                    </q-btn>
+                  </div>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </div>
+        </div>
+      </div>
+    </div>
 
-      <template #option="scope">
-        <q-item v-bind="scope.itemProps" :clickable="false">
-          <q-item-section>
-            <q-item-label>{{ scope.opt.username }}</q-item-label>
-            <q-item-label caption>{{ scope.opt.email }}</q-item-label>
-          </q-item-section>
-          <q-item-section class="flex-row q-gutter-xs">
-            <q-btn
-              round
-              flat
-              size="sm"
-              :icon="getUserPermissionIcon(false)"
-              class="cursor-pointer"
-              :class="
-                isUserSelected(scope.opt.id) && !getUserWriteAccess(scope.opt.id) ? 'text-primary' : 'not-selected'
-              "
-              @click.stop="addUserWithPermission(scope.opt.id, false)"
-            >
-              <q-tooltip>Add with read permission</q-tooltip>
-            </q-btn>
-            <q-btn
-              round
-              flat
-              size="sm"
-              :icon="getUserPermissionIcon(true)"
-              class="cursor-pointer"
-              :class="
-                isUserSelected(scope.opt.id) && getUserWriteAccess(scope.opt.id) ? 'text-primary' : 'not-selected'
-              "
-              @click.stop="addUserWithPermission(scope.opt.id, true)"
-            >
-              <q-tooltip>Add with write permission</q-tooltip>
-            </q-btn>
-          </q-item-section>
-        </q-item>
-      </template>
-
-      <template #no-option>
-        <q-item>
-          <q-item-section class="text-grey">No users found</q-item-section>
-        </q-item>
-      </template>
-    </q-select>
-
-    <!-- Shared validation error -->
-    <div v-if="validationError" class="text-negative q-mt-sm text-caption">
-      {{ validationError }}
+    <!-- Shared validation error (always rendered to reserve space) -->
+    <div class="validation-error q-mt-sm text-caption" :class="{ 'text-negative': validationError }">
+      {{ validationError || "\u00A0" }}
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
-.flex-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: end;
+.permission-section {
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
 
-  .not-selected {
-    color: #000;
+    .header-actions {
+      display: flex;
+      align-items: center;
+    }
+  }
+
+  .search-input {
+    margin-bottom: 8px;
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  .flex-row {
-    .not-selected {
-      color: #fff;
-    }
+.permission-list {
+  height: 200px;
+  overflow-y: auto;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.permission-list-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
+}
+
+.permission-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.body--dark {
+  .permission-list {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: var(--q-dark);
   }
 }
 </style>

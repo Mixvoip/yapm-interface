@@ -8,6 +8,7 @@ import GroupService from "src/services/GroupService";
 import UserService from "src/services/UserService";
 import type { CreateGroupRequest } from "src/types/Requests/Group/CreateGroupRequest";
 import type { GetUsersListResponse } from "src/types/Responses/User/GetUsersListResponse";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { computed, onMounted, ref } from "vue";
 
 /* ============ PROPS ============ */
@@ -86,7 +87,7 @@ async function submit() {
 
   try {
     await GroupService.createGroup(form.value);
-    notify({ type: "positive", message: "Group created successfully", position: "top" });
+    notify({ type: "positive", message: "Group created successfully", position: NOTIFICATION_POSITION });
     emit("success");
   } catch (err) {
     if (isAxiosError(err) && err.response?.status === 409) {

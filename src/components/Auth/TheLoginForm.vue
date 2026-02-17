@@ -4,6 +4,7 @@ import { Notify } from "quasar";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import { requiredRule } from "src/functions/validation-rules/required-rule";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useAuthStore } from "stores/auth-store";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
@@ -50,7 +51,7 @@ async function onSubmit() {
     Notify.create({
       type: "positive",
       message: "Successfully logged in!",
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
 
     void $router.push("/");
@@ -61,7 +62,7 @@ async function onSubmit() {
       Notify.create({
         type: "negative",
         message: errorMessage,
-        position: "top",
+        position: NOTIFICATION_POSITION,
       });
 
       return;

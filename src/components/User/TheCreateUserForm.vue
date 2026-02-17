@@ -5,6 +5,7 @@ import { max180CharsRule } from "src/functions/validation-rules/max-180-chars-ru
 import { requiredRule } from "src/functions/validation-rules/required-rule";
 import UserService from "src/services/UserService";
 import type { CreateUserRequest } from "src/types/Requests/User/CreateUserRequest";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { ref } from "vue";
 
 /* ============ PROPS ============ */
@@ -38,7 +39,7 @@ async function submit() {
 
   try {
     await UserService.createUser(form.value);
-    notify({ type: "positive", message: "User created successfully", position: "top" });
+    notify({ type: "positive", message: "User created successfully", position: NOTIFICATION_POSITION });
     emit("success");
   } catch (err) {
     handleGenericAxiosError(err);

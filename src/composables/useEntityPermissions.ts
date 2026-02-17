@@ -1,5 +1,6 @@
 import { Notify } from "quasar";
 import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import FolderService from "src/services/FolderService";
 import PasswordService from "src/services/PasswordService";
 import VaultService from "src/services/VaultService";
@@ -172,7 +173,7 @@ export function useEntityPermissions() {
           type: "info",
           message: `${entityLabel} permission update started`,
           caption: "The operation is running in the background. Changes will be applied shortly.",
-          position: "top",
+          position: NOTIFICATION_POSITION,
           timeout: 5000,
           actions: [
             {
@@ -189,7 +190,7 @@ export function useEntityPermissions() {
         Notify.create({
           type: "positive",
           message: `${entityLabel} permissions updated`,
-          position: "top",
+          position: NOTIFICATION_POSITION,
           timeout: 3000,
         });
       }
