@@ -16,7 +16,6 @@ export interface EntityPermissionProps {
   initialGroups: GroupPermission[];
   initialUsers?: UserShare[];
   showCascade?: boolean;
-  hideUsers?: boolean;
 }
 
 /* ============ PROPS ============ */
@@ -25,7 +24,6 @@ const modelValue = defineModel<boolean>({ required: true });
 const props = withDefaults(defineProps<EntityPermissionProps>(), {
   initialUsers: () => [],
   showCascade: false,
-  hideUsers: false,
 });
 
 /* ============ EMITS ============ */
@@ -185,7 +183,7 @@ async function handleSave() {
             :require-at-least-one-group-or-user="props.entityType !== 'vault'"
             :require-at-least-one-write="true"
             :require-at-least-two-users-if-no-groups="props.entityType === 'vault'"
-            :hide-users="props.hideUsers"
+            inline
           />
 
           <!-- Cascade option for folders and vaults -->
@@ -220,6 +218,7 @@ async function handleSave() {
 
 <style scoped lang="scss">
 .q-card {
-  width: 600px;
+  width: 900px;
+  max-width: 95vw;
 }
 </style>

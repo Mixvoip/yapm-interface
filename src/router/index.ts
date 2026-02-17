@@ -1,5 +1,6 @@
 import { defineRouter } from "#q-app/wrappers";
 import { Notify } from "quasar";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useAuthStore } from "stores/auth-store";
 import { createMemoryHistory, createRouter, createWebHashHistory, createWebHistory } from "vue-router";
 import routes from "./routes";
@@ -39,7 +40,7 @@ export default defineRouter(function (/* { store, ssrContext } */) {
       Notify.create({
         message: "You do not have permission to access this page.",
         type: "negative",
-        position: "top",
+        position: NOTIFICATION_POSITION,
       });
       next(from);
     } else {

@@ -137,3 +137,8 @@ $scrollBarColor: #5EEAD4FF;
 	}
 }
 
+// Unscoped: q-menu is teleported to <body>, so component scoped styles cannot reach it
+.totp-settings-menu {
+	min-width: 220px;
+}
+

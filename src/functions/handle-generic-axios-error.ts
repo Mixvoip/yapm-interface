@@ -1,5 +1,6 @@
 import { AxiosError } from "axios";
 import { Notify } from "quasar";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import type { Router } from "vue-router";
 
 export function handleGenericAxiosError(error: unknown) {
@@ -12,7 +13,7 @@ export function handleGenericAxiosError(error: unknown) {
     Notify.create({
       message: error.response?.data?.message || "Access denied.",
       type: "negative",
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
 
     return;
@@ -22,7 +23,7 @@ export function handleGenericAxiosError(error: unknown) {
     Notify.create({
       message: "Server Error",
       type: "negative",
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
 
     return;
@@ -32,7 +33,7 @@ export function handleGenericAxiosError(error: unknown) {
   Notify.create({
     message: "Unexpected Error",
     type: "negative",
-    position: "top",
+    position: NOTIFICATION_POSITION,
   });
 
   return;

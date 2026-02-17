@@ -2,7 +2,10 @@ import { AxiosError } from "axios";
 import { Notify } from "quasar";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import PasswordService from "src/services/PasswordService";
+import type { TotpConfig } from "src/types/Totp/TotpConfig";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import { generateTotpCode } from "src/utils/totp";
 import { useAuthStore } from "stores/auth-store";
 import { computed, ref } from "vue";
 
@@ -33,7 +36,14 @@ export interface CustomOperationOptions {
   onError?: (error: Error) => void;
 }
 
-type OperationType = "read" | "copy-password" | "copy-username" | "custom";
+export interface TotpAccessOptions {
+  title?: string;
+  subtitle?: string;
+  onSuccess?: (data: TotpConfig) => void;
+  onError?: (error: Error) => void;
+}
+
+type OperationType = "read" | "copy-password" | "copy-username" | "totp" | "copy-totp" | "custom";
 
 interface PendingReadOperation {
   type: "read";
@@ -44,10 +54,18 @@ interface PendingReadOperation {
 }
 
 interface PendingCopyOperation {
-  type: "copy-password" | "copy-username";
+  type: "copy-password" | "copy-username" | "copy-totp";
   passwordId: string;
   options: CopyOperationOptions;
   resolve: (value: void) => void;
+  reject: (error: Error) => void;
+}
+
+interface PendingTotpOperation {
+  type: "totp";
+  passwordId: string;
+  options: TotpAccessOptions;
+  resolve: (value: TotpConfig) => void;
   reject: (error: Error) => void;
 }
 
@@ -60,7 +78,7 @@ interface PendingCustomOperation {
   reject: (error: Error) => void;
 }
 
-type PendingOperation = PendingReadOperation | PendingCopyOperation | PendingCustomOperation;
+type PendingOperation = PendingReadOperation | PendingCopyOperation | PendingTotpOperation | PendingCustomOperation;
 
 export function usePasswordAccess() {
   const authStore = useAuthStore();
@@ -68,6 +86,7 @@ export function usePasswordAccess() {
   const isDialogOpen = ref(false);
   const isLoading = ref(false);
   const isLoadingSensitiveData = ref(false);
+  const isLoadingTotpData = ref(false);
   const currentPasswordId = ref("");
   const pendingOperation = ref<PendingOperation | null>(null);
 
@@ -81,9 +100,7 @@ export function usePasswordAccess() {
         return false;
       }
 
-      if (pendingOperation.value?.type === "read" || pendingOperation.value?.type.startsWith("copy")) {
-        isLoadingSensitiveData.value = true;
-      }
+      setOperationLoading(true);
 
       await executeCurrentOperation(cachedPassword);
       return true;
@@ -96,7 +113,16 @@ export function usePasswordAccess() {
       }
       throw error;
     } finally {
-      isLoadingSensitiveData.value = false;
+      setOperationLoading(false);
+    }
+  }
+
+  function setOperationLoading(value: boolean) {
+    const type = pendingOperation.value?.type;
+    if (type === "totp" || type === "copy-totp") {
+      isLoadingTotpData.value = value;
+    } else if (type === "read" || type?.startsWith("copy")) {
+      isLoadingSensitiveData.value = value;
     }
   }
 
@@ -135,10 +161,26 @@ export function usePasswordAccess() {
           Notify.create({
             type: "warning",
             message: "No username available for this entry",
-            position: "top",
+            position: NOTIFICATION_POSITION,
             timeout: 2000,
           });
         }
+        operation.resolve();
+        break;
+      }
+
+      case "totp": {
+        const totpData = await loadTotpDataWithPassword(operation.passwordId, userPassword);
+        operation.options.onSuccess?.(totpData);
+        operation.resolve(totpData);
+        break;
+      }
+
+      case "copy-totp": {
+        const totpConfig = await loadTotpDataWithPassword(operation.passwordId, userPassword);
+        const code = generateTotpCode(totpConfig);
+        await copyToClipboard(code, "TOTP code");
+        operation.options.onSuccess?.();
         operation.resolve();
         break;
       }
@@ -197,6 +239,44 @@ export function usePasswordAccess() {
   }
 
   /**
+   * Load TOTP data with password
+   */
+  async function loadTotpDataWithPassword(passwordId: string, userPassword: string): Promise<TotpConfig> {
+    const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+    const res = await PasswordService.getTotpData(passwordId, encryptedPassword);
+
+    const responseData = res.data;
+
+    if (responseData.totp === null) {
+      throw new Error("No TOTP data available for this password");
+    }
+
+    const userKeys = responseData.userKeys;
+    const privateKey = await encryptionService.decryptUserPrivateKey(
+      userPassword,
+      userKeys.privateKey,
+      userKeys.nonce,
+      userKeys.salt
+    );
+
+    // Decrypt secret key
+    const secretKeyData = responseData.totp.secretKey;
+    const secretKey = await encryptionService.decryptDataEncryptedForUser(
+      secretKeyData.encryptedData,
+      secretKeyData.nonce,
+      secretKeyData.encryptionPublicKey,
+      privateKey
+    );
+
+    return {
+      secretKey,
+      algorithm: responseData.totp.algorithm,
+      period: responseData.totp.period,
+      digits: responseData.totp.digits,
+    };
+  }
+
+  /**
    * Copy text to clipboard
    */
   async function copyToClipboard(text: string, label: string): Promise<void> {
@@ -205,14 +285,14 @@ export function usePasswordAccess() {
       Notify.create({
         type: "positive",
         message: `${label} copied to clipboard`,
-        position: "top",
+        position: NOTIFICATION_POSITION,
         timeout: 2000,
       });
     } catch {
       Notify.create({
         type: "negative",
         message: `Failed to copy ${label.toLowerCase()}`,
-        position: "top",
+        position: NOTIFICATION_POSITION,
       });
     }
   }
@@ -222,9 +302,7 @@ export function usePasswordAccess() {
    */
   async function handlePasswordEntered(data: { password: string; shouldCache: boolean }): Promise<void> {
     isLoading.value = true;
-    if (pendingOperation.value?.type === "read" || pendingOperation.value?.type.startsWith("copy")) {
-      isLoadingSensitiveData.value = true;
-    }
+    setOperationLoading(true);
 
     try {
       await executeCurrentOperation(data.password);
@@ -250,7 +328,7 @@ export function usePasswordAccess() {
           Notify.create({
             type: "negative",
             message: errorMessage,
-            position: "top",
+            position: NOTIFICATION_POSITION,
           });
         } else {
           handleGenericAxiosError(error);
@@ -259,6 +337,7 @@ export function usePasswordAccess() {
     } finally {
       isLoading.value = false;
       isLoadingSensitiveData.value = false;
+      isLoadingTotpData.value = false;
     }
   }
 
@@ -359,6 +438,68 @@ export function usePasswordAccess() {
   }
 
   /**
+   * Copy TOTP code to clipboard
+   */
+  async function copyTotpToClipboard(passwordId: string, options: CopyOperationOptions = {}): Promise<void> {
+    const defaultOptions: CopyOperationOptions = {
+      title: "Copy TOTP Code",
+      subtitle: "Enter your password to copy the TOTP code to clipboard",
+      ...options,
+    };
+
+    return new Promise((resolve, reject) => {
+      currentPasswordId.value = passwordId;
+      pendingOperation.value = {
+        type: "copy-totp",
+        passwordId,
+        options: defaultOptions,
+        resolve,
+        reject,
+      };
+
+      // Try cached password first
+      tryWithCachedPassword()
+        .then((success) => {
+          if (!success) {
+            isDialogOpen.value = true;
+          }
+        })
+        .catch((error) => {
+          console.error("Failed to use cached password:", error);
+          isDialogOpen.value = true;
+        });
+    });
+  }
+
+  /**
+   * Access TOTP data for a password
+   */
+  async function accessTotpData(passwordId: string, options: TotpAccessOptions = {}): Promise<TotpConfig> {
+    return new Promise((resolve, reject) => {
+      currentPasswordId.value = passwordId;
+      pendingOperation.value = {
+        type: "totp",
+        passwordId,
+        options,
+        resolve,
+        reject,
+      };
+
+      // Try cached password first
+      tryWithCachedPassword()
+        .then((success) => {
+          if (!success) {
+            isDialogOpen.value = true;
+          }
+        })
+        .catch((error) => {
+          console.error("Failed to use cached password:", error);
+          isDialogOpen.value = true;
+        });
+    });
+  }
+
+  /**
    * Execute a custom password-protected operation
    */
   async function executePasswordProtectedOperation(
@@ -409,7 +550,7 @@ export function usePasswordAccess() {
     Notify.create({
       type: "info",
       message: "Password cache cleared",
-      position: "top",
+      position: NOTIFICATION_POSITION,
       timeout: 2000,
     });
   }
@@ -442,6 +583,10 @@ export function usePasswordAccess() {
         return "Copy Password";
       case "copy-username":
         return "Copy Username";
+      case "totp":
+        return "View TOTP Code";
+      case "copy-totp":
+        return "Copy TOTP Code";
       case "custom":
         return "Authentication Required";
       default:
@@ -457,6 +602,10 @@ export function usePasswordAccess() {
         return "Enter your password to copy the password to clipboard";
       case "copy-username":
         return "Enter your password to copy the username to clipboard";
+      case "totp":
+        return "Enter your password to view the TOTP code";
+      case "copy-totp":
+        return "Enter your password to copy the TOTP code to clipboard";
       case "custom":
         return "Enter your password to continue";
       default:
@@ -469,14 +618,17 @@ export function usePasswordAccess() {
     isDialogOpen,
     isLoading,
     isLoadingSensitiveData,
+    isLoadingTotpData,
     currentPasswordId,
 
     // Main methods
     accessSensitiveData,
+    accessTotpData,
 
     // Quick access methods
     copyPasswordToClipboard,
     copyUsernameToClipboard,
+    copyTotpToClipboard,
 
     // Custom operation method
     executePasswordProtectedOperation,

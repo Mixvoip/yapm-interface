@@ -11,8 +11,9 @@ import type { FolderWithGroups } from "src/types/Folder/FolderWithGroups";
 import type { CreateFolderRequest } from "src/types/Requests/Folder/CreateFolderRequest";
 import type { RequestCreateFolderGroupPermission } from "src/types/Requests/Folder/RequestCreateFolderGroupPermission";
 import type { UserPermissionDto } from "src/types/Requests/User/UserPermissionDto";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useVaultStore } from "stores/vault-store";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 /* ============ PROPS ============ */
 
@@ -30,6 +31,9 @@ const emit = defineEmits<{ folderCreated: [id: string] }>();
 
 const { notify } = useQuasar();
 const { getVault } = useVaultStore();
+
+const isPrivateVault = computed(() => getVault(vaultId)?.private ?? false);
+
 /* ============= REFS ============ */
 
 const form = ref<CreateFolderRequest>({
@@ -56,7 +60,7 @@ async function submit() {
     form.value.userPermissions = userPermissions.value.length > 0 ? userPermissions.value : undefined;
     const res = await FolderService.createFolder(form.value);
     const createdFolderId = res.data.id;
-    notify({ type: "positive", message: "Folder created successfully", position: "top" });
+    notify({ type: "positive", message: "Folder created successfully", position: NOTIFICATION_POSITION });
     modelValue.value = false;
     emit("folderCreated", createdFolderId);
     window.dispatchEvent(new CustomEvent("vault:reload"));
@@ -135,53 +139,62 @@ function onHide() {
 
 <template>
   <q-dialog v-model="modelValue" @before-show="beforeShow" @hide="onHide">
-    <my-q-card>
+    <my-q-card :class="{ 'card--narrow': isPrivateVault }">
       <q-card-section>
         <h6>Create a new folder</h6>
       </q-card-section>
       <q-card-section>
-        <my-q-form @submit.prevent="submit" class="q-gutter-sm">
-          <q-input
-            v-model="form.name"
-            autofocus
-            label="Name"
-            type="text"
-            lazy-rules="ondemand"
-            :rules="[max128CharsRule, requiredRule]"
-            filled
-            maxlength="128"
-            counter
-          />
+        <my-q-form @submit.prevent="submit">
+          <div class="row q-col-gutter-md">
+            <!-- Left column: Basic fields and Description -->
+            <div :class="isPrivateVault ? 'col-12' : 'col-12 col-md-6'">
+              <div class="column q-gutter-sm">
+                <q-input
+                  v-model="form.name"
+                  autofocus
+                  label="Name"
+                  type="text"
+                  lazy-rules="ondemand"
+                  :rules="[max128CharsRule, requiredRule]"
+                  filled
+                  maxlength="128"
+                  counter
+                  bottom-slots
+                />
 
-          <IconPicker v-model="form.iconName" />
+                <IconPicker v-model="form.iconName" />
 
-          <q-input
-            v-model="form.externalId"
-            label="External ID"
-            type="text"
-            lazy-rules="ondemand"
-            :rules="externalIdRules"
-            filled
-            maxlength="255"
-            bottom-slots
-          />
+                <q-input
+                  v-model="form.externalId"
+                  label="External ID"
+                  type="text"
+                  lazy-rules="ondemand"
+                  :rules="externalIdRules"
+                  filled
+                  maxlength="255"
+                  bottom-slots
+                />
 
-          <q-editor
-            :model-value="form.description ?? ''"
-            placeholder="Add a description"
-            class="q-mb-lg"
-            @update:model-value="form.description = $event"
-          />
+                <q-editor
+                  :model-value="form.description ?? ''"
+                  placeholder="Add a description"
+                  @update:model-value="form.description = $event"
+                />
+              </div>
+            </div>
 
-          <PermissionSelect
-            v-if="!getVault(vaultId)?.private"
-            v-model:groups="groups"
-            v-model:users="userPermissions"
-            entity-type="folder"
-            :loading="loading"
-            require-at-least-one-group-or-user
-            require-at-least-one-write
-          />
+            <!-- Right column: Permissions -->
+            <div v-if="!isPrivateVault" class="col-12 col-md-6">
+              <PermissionSelect
+                v-model:groups="groups"
+                v-model:users="userPermissions"
+                entity-type="folder"
+                :loading="loading"
+                require-at-least-one-group-or-user
+                require-at-least-one-write
+              />
+            </div>
+          </div>
 
           <q-card-actions align="right">
             <my-q-btn v-close-popup flat label="Cancel" />
@@ -195,12 +208,11 @@ function onHide() {
 
 <style scoped lang="scss">
 .q-card {
-  width: 500px;
-}
+  width: 1000px;
+  max-width: 95vw;
 
-.flex-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
+  &.card--narrow {
+    width: 500px;
+  }
 }
 </style>

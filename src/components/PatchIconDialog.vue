@@ -6,6 +6,7 @@ import FolderService from "src/services/FolderService";
 import VaultService from "src/services/VaultService";
 import type { PatchFolderResponse } from "src/types/Responses/Folder/PatchFolderResponse";
 import type { PatchVaultResponse } from "src/types/Responses/Vault/PatchVaultResponse";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { ref } from "vue";
 
 /* ============ PROPS ============ */
@@ -64,7 +65,7 @@ async function saveIcon() {
 }
 
 function onSave() {
-  notify({ type: "positive", message: "Icon updated successfully", position: "top" });
+  notify({ type: "positive", message: "Icon updated successfully", position: NOTIFICATION_POSITION });
   modelValue.value = false;
   window.dispatchEvent(new CustomEvent("vault:reload"));
 }

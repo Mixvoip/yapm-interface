@@ -10,6 +10,7 @@ import VaultService from "src/services/VaultService";
 import type { UserPermissionDto } from "src/types/Requests/User/UserPermissionDto";
 import type { CreateVaultRequest } from "src/types/Requests/Vault/CreateVaultRequest";
 import type { RequestCreateVaultGroupPermission } from "src/types/Requests/Vault/RequestCreateVaultGroupPermission";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { ref } from "vue";
 
 /* ============ PROPS ============ */
@@ -57,7 +58,7 @@ async function submit() {
     notify({
       type: "positive",
       message: "Vault created successfully",
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
     modelValue.value = false;
     emit("vaultCreated", createdVaultId);
@@ -93,61 +94,72 @@ function onHide() {
       </q-card-section>
 
       <q-card-section>
-        <my-q-form @submit.prevent="submit" class="q-gutter-sm">
-          <q-input
-            v-model="form.name"
-            autofocus
-            label="Name"
-            type="text"
-            lazy-rules="ondemand"
-            :rules="[requiredRule, max128CharsRule]"
-            maxlength="128"
-            filled
-            counter
-          />
+        <my-q-form @submit.prevent="submit">
+          <div class="row q-col-gutter-md">
+            <!-- Left column: Basic fields and Description -->
+            <div class="col-12 col-md-6">
+              <div class="column q-gutter-sm">
+                <q-input
+                  v-model="form.name"
+                  autofocus
+                  label="Name"
+                  type="text"
+                  lazy-rules="ondemand"
+                  :rules="[requiredRule, max128CharsRule]"
+                  maxlength="128"
+                  filled
+                  counter
+                  bottom-slots
+                />
 
-          <IconPicker v-model="form.iconName" />
+                <IconPicker v-model="form.iconName" />
 
-          <q-select
-            v-model="form.mandatoryPasswordFields"
-            :options="passwordFieldOptions"
-            multiple
-            emit-value
-            map-options
-            use-chips
-            bottom-slots
-            filled
-            label="Mandatory password fields"
-          />
+                <q-select
+                  v-model="form.mandatoryPasswordFields"
+                  :options="passwordFieldOptions"
+                  multiple
+                  emit-value
+                  map-options
+                  use-chips
+                  filled
+                  label="Mandatory password fields"
+                  bottom-slots
+                />
 
-          <q-select
-            v-model="form.mandatoryFolderFields"
-            :options="folderFieldOptions"
-            multiple
-            emit-value
-            map-options
-            use-chips
-            bottom-slots
-            filled
-            label="Mandatory folder fields"
-          />
+                <q-select
+                  v-model="form.mandatoryFolderFields"
+                  :options="folderFieldOptions"
+                  multiple
+                  emit-value
+                  map-options
+                  use-chips
+                  filled
+                  label="Mandatory folder fields"
+                  bottom-slots
+                />
 
-          <q-editor
-            :model-value="form.description ?? ''"
-            placeholder="Add a description"
-            class="q-mb-lg"
-            @update:model-value="form.description = $event"
-          />
+                <q-toggle v-model="form.allowPasswordsAtRoot" label="Allow passwords at the root of the vault" />
 
-          <PermissionSelect
-            v-model:groups="groups"
-            v-model:users="userPermissions"
-            entity-type="vault"
-            require-at-least-one-write
-            require-at-least-two-users-if-no-groups
-          />
+                <q-editor
+                  :model-value="form.description ?? ''"
+                  placeholder="Add a description"
+                  @update:model-value="form.description = $event"
+                />
+              </div>
+            </div>
 
-          <q-toggle v-model="form.allowPasswordsAtRoot" label="Allow passwords at the root of the vault" />
+            <!-- Right column: Permissions -->
+            <div class="col-12 col-md-6">
+              <PermissionSelect
+                v-model:groups="groups"
+                v-model:users="userPermissions"
+                entity-type="vault"
+                require-at-least-one-write
+                require-at-least-two-users-if-no-groups
+              />
+            </div>
+          </div>
+
           <q-card-actions align="right">
             <my-q-btn v-close-popup flat label="Cancel" />
             <my-q-btn label="Create" type="submit" color="primary" :loading="loading" />
@@ -160,6 +172,7 @@ function onHide() {
 
 <style scoped lang="scss">
 .q-card {
-  width: 900px;
+  width: 1000px;
+  max-width: 95vw;
 }
 </style>

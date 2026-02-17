@@ -3,6 +3,7 @@ import { api } from "boot/axios";
 import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
 import type { CreatePasswordRequest } from "src/types/Requests/Password/CreatePasswordRequest";
 import type { GetSensitiveDataRequest } from "src/types/Requests/Password/GetSensitiveDataRequest";
+import type { GetTotpDataRequest } from "src/types/Requests/Password/GetTotpDataRequest";
 import type { MovePasswordRequest } from "src/types/Requests/Password/MovePasswordRequest";
 import type { PatchPasswordRequest } from "src/types/Requests/Password/PatchPasswordRequest";
 import type { PatchPasswordPermissionsRequest } from "src/types/Requests/Password/PatchPermissionsRequest";
@@ -13,6 +14,7 @@ import type { GetChangelogResponse } from "src/types/Responses/Changelog/GetChan
 import type { CreatePasswordResponse } from "src/types/Responses/Password/CreatePasswordResponse";
 import type { GetPasswordResponse } from "src/types/Responses/Password/GetPasswordResponse";
 import type { GetSensitiveDataResponse } from "src/types/Responses/Password/GetSensitiveDataResponse";
+import type { GetTotpDataResponse } from "src/types/Responses/Password/GetTotpDataResponse";
 import type { PatchPasswordResponse } from "src/types/Responses/Password/PatchPasswordResponse";
 import type { SearchResponse } from "src/types/Responses/Password/SearchResponse";
 
@@ -45,6 +47,14 @@ export default class PasswordService {
     type D = GetSensitiveDataRequest;
 
     return api.post<T, R, D>(`${this.#baseUrl}/${id}/sensitive`, data);
+  }
+
+  static getTotpData(id: string, data: GetTotpDataRequest): Promise<AxiosResponse<GetTotpDataResponse>> {
+    type T = GetTotpDataResponse;
+    type R = AxiosResponse<T>;
+    type D = GetTotpDataRequest;
+
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/totp`, data);
   }
 
   static getChangelogSummary(id: string, all: boolean = false): Promise<AxiosResponse<ChangelogSummaryResponse>> {

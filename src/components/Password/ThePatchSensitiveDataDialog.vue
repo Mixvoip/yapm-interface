@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
 import InputToggle from "components/InputToggle.vue";
+import TotpSecretKeyInput from "components/Password/TotpSecretKeyInput.vue";
 import { Notify } from "quasar";
 import { usePasswordAccess } from "src/composables/usePasswordAccess";
 import { requiredRule } from "src/functions/validation-rules/required-rule";
 import PasswordService from "src/services/PasswordService";
 import type { PatchSensitiveDataRequest } from "src/types/Requests/Password/PatchSensitiveDataRequest";
+import { TotpAlgorithm } from "src/types/Totp/TotpAlgorithm";
+import { TotpDigits } from "src/types/Totp/TotpDigits";
+import { TotpPeriod } from "src/types/Totp/TotpPeriod";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { ref } from "vue";
 
 /* ============ INTERFACES ============ */
@@ -15,6 +20,11 @@ export interface PatchSensitiveDataInput {
   passwordValue: string;
   usernameEnabled: boolean;
   usernameValue: string;
+  totpSecretKeyEnabled: boolean;
+  totpSecretKey: string;
+  totpAlgorithm: TotpAlgorithm;
+  totpPeriod: TotpPeriod;
+  totpDigits: TotpDigits;
 }
 
 /* ============ PROPS ============ */
@@ -22,6 +32,7 @@ const modelValue = defineModel<boolean>({ required: true });
 const props = defineProps<{
   passwordId: string;
   passwordTitle: string;
+  hasTotp?: boolean;
 }>();
 
 /* ============ EMITS ============ */
@@ -39,6 +50,13 @@ const passwordInput = ref("");
 const usernameInput = ref("");
 const enablePasswordEdit = ref(false);
 const enableUsernameEdit = ref(false);
+
+// TOTP fields
+const enableTotpSecretKeyEdit = ref(false);
+const totpSecretKey = ref("");
+const totpAlgorithm = ref<TotpAlgorithm>(TotpAlgorithm.Sha1);
+const totpPeriod = ref<TotpPeriod>(TotpPeriod.Thirty);
+const totpDigits = ref<TotpDigits>(TotpDigits.Six);
 
 /* =========== METHODS =========== */
 async function executePatchWithPassword(
@@ -59,12 +77,28 @@ async function executePatchWithPassword(
     patchRequest.encryptedPassword = await encryptionService.encryptForServer(patchData.passwordValue);
   }
 
-  // Add username if enabled
+  // Add username if enabled (empty = clear)
   if (patchData.usernameEnabled) {
     if (patchData.usernameValue.trim() === "") {
       patchRequest.encryptedUsername = null;
     } else {
       patchRequest.encryptedUsername = await encryptionService.encryptForServer(patchData.usernameValue);
+    }
+  }
+
+  // Handle TOTP secret key (empty = clear, like username)
+  if (patchData.totpSecretKeyEnabled) {
+    if (patchData.totpSecretKey.trim() === "") {
+      // Clear TOTP entirely
+      patchRequest.totp = null;
+    } else {
+      // Add/update TOTP with new secret key and metadata
+      patchRequest.totp = {
+        encryptedSecretKey: await encryptionService.encryptForServer(patchData.totpSecretKey.trim()),
+        algorithm: patchData.totpAlgorithm,
+        period: patchData.totpPeriod,
+        digits: patchData.totpDigits,
+      };
     }
   }
 
@@ -78,6 +112,13 @@ function resetForm() {
   enablePasswordEdit.value = false;
   enableUsernameEdit.value = false;
   passwordVisible.value = false;
+
+  // Reset TOTP fields
+  enableTotpSecretKeyEdit.value = false;
+  totpSecretKey.value = "";
+  totpAlgorithm.value = TotpAlgorithm.Sha1;
+  totpPeriod.value = TotpPeriod.Thirty;
+  totpDigits.value = TotpDigits.Six;
 }
 
 async function handleSave() {
@@ -86,10 +127,15 @@ async function handleSave() {
     passwordValue: passwordInput.value,
     usernameEnabled: enableUsernameEdit.value,
     usernameValue: usernameInput.value,
+    totpSecretKeyEnabled: enableTotpSecretKeyEdit.value,
+    totpSecretKey: totpSecretKey.value,
+    totpAlgorithm: totpAlgorithm.value,
+    totpPeriod: totpPeriod.value,
+    totpDigits: totpDigits.value,
   };
 
-  // Validate patch data first
-  if (!patchData.passwordEnabled && !patchData.usernameEnabled) {
+  // Validate patch data first - need at least one change
+  if (!patchData.passwordEnabled && !patchData.usernameEnabled && !patchData.totpSecretKeyEnabled) {
     modelValue.value = false;
     return;
   }
@@ -109,7 +155,7 @@ async function handleSave() {
         Notify.create({
           type: "positive",
           message: "Sensitive data updated successfully",
-          position: "top",
+          position: NOTIFICATION_POSITION,
         });
         modelValue.value = false;
         emit("sensitive-data-updated");
@@ -139,6 +185,19 @@ async function handleSave() {
       </q-card-section>
       <q-card-section>
         <my-q-form class="q-gutter-y-sm" @submit.prevent="handleSave">
+          <InputToggle v-model="enableUsernameEdit">
+            <template #default="{ disabled }">
+              <q-input
+                v-model="usernameInput"
+                type="text"
+                label="Username"
+                filled
+                :disable="disabled"
+                hint="Leave empty to clear username"
+              />
+            </template>
+          </InputToggle>
+
           <InputToggle v-model="enablePasswordEdit">
             <template #default="{ disabled }">
               <q-input
@@ -161,9 +220,21 @@ async function handleSave() {
             </template>
           </InputToggle>
 
-          <InputToggle v-model="enableUsernameEdit">
+          <!-- TOTP Secret Key Section -->
+          <InputToggle v-model="enableTotpSecretKeyEdit" label="TOTP Secret Key">
             <template #default="{ disabled }">
-              <q-input v-model="usernameInput" type="text" label="Username" filled :disable="disabled" />
+              <TotpSecretKeyInput
+                v-model:secret-key="totpSecretKey"
+                v-model:algorithm="totpAlgorithm"
+                v-model:period="totpPeriod"
+                v-model:digits="totpDigits"
+                :disable="disabled"
+                :hint="
+                  props.hasTotp
+                    ? 'Leave empty to remove TOTP, or enter a new secret to replace it'
+                    : 'Enter the Base32 secret key to add TOTP'
+                "
+              />
             </template>
           </InputToggle>
 
@@ -188,6 +259,6 @@ async function handleSave() {
 
 <style scoped lang="scss">
 .q-card {
-  width: 400px;
+  width: 450px;
 }
 </style>

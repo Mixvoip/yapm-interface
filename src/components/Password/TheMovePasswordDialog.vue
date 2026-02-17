@@ -9,10 +9,9 @@ import FolderService from "src/services/FolderService";
 import PasswordService from "src/services/PasswordService";
 import type { FolderForSearch } from "src/types/Folder/FolderForSearch";
 import type { SearchRequest } from "src/types/Requests/SearchRequest";
-import type {
-  VaultMinimisedWithGroupsAndMandatoryFields
-} from "src/types/Vault/VaultMinimisedWithGroupsAndMandatoryFields";
+import type { VaultMinimisedWithGroupsAndMandatoryFields } from "src/types/Vault/VaultMinimisedWithGroupsAndMandatoryFields";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { PermissionHandler } from "src/utils/permission-handler";
 import { useAuthStore } from "stores/auth-store";
 import { useVaultStore } from "stores/vault-store";
@@ -163,7 +162,7 @@ async function handleSave() {
     $q.notify({
       type: "negative",
       message: validationError.value,
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
     return;
   }
@@ -172,7 +171,7 @@ async function handleSave() {
     $q.notify({
       type: "negative",
       message: "Please select a vault",
-      position: "top",
+      position: NOTIFICATION_POSITION,
     });
     return;
   }
@@ -201,7 +200,7 @@ async function handleSave() {
           $q.notify({
             type: "positive",
             message: "Password moved successfully",
-            position: "top",
+            position: NOTIFICATION_POSITION,
           });
 
           modelValue.value = false;

@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import { Notify } from "quasar";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useAuthStore } from "stores/auth-store";
 import { onMounted } from "vue";
 import { useRouter } from "vue-router";
@@ -30,13 +31,13 @@ onMounted(async () => {
       Notify.create({
         message: "Your session has expired. Please login again.",
         type: "warning",
-        position: "top",
+        position: NOTIFICATION_POSITION,
       });
     } else if (event.detail?.reason === "manual") {
       Notify.create({
         message: "You have been logged out.",
         type: "success",
-        position: "top",
+        position: NOTIFICATION_POSITION,
       });
     }
 

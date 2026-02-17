@@ -3,6 +3,7 @@ import { useQuasar } from "quasar";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import AuthService from "src/services/AuthService";
 import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
@@ -81,7 +82,7 @@ async function submit() {
   try {
     const res = await encryptionService.encryptForServer(form.value.password);
     await AuthService.register(token, { encryptedPassword: res });
-    notify({ type: "positive", message: "Registered successfully", position: "top" });
+    notify({ type: "positive", message: "Registered successfully", position: NOTIFICATION_POSITION });
     await $router.push("/login");
   } catch (err) {
     handleGenericAxiosError(err);
