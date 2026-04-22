@@ -33,8 +33,15 @@ const props = withDefaults(
     lazy-rules="ondemand"
     bottom-slots
   >
+    <template v-if="$slots.prepend" #prepend>
+      <slot name="prepend" />
+    </template>
     <template #append>
-      <q-icon name="settings" class="cursor-pointer" :class="{ 'text-grey-5': props.disable || secretKey.trim() === '' }">
+      <q-icon
+        name="settings"
+        class="cursor-pointer"
+        :class="{ 'text-grey-5': props.disable || secretKey.trim() === '' }"
+      >
         <q-menu anchor="bottom right" self="top right" class="totp-settings-menu">
           <div class="q-pa-md">
             <div class="text-subtitle2 q-mb-sm">TOTP Settings</div>

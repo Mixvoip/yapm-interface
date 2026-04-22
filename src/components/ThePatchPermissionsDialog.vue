@@ -211,7 +211,10 @@ async function handleSave() {
     :subtitle="passwordAccess.dialogSubtitle.value"
     :is-loading="passwordAccess.isLoading.value"
     :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
     @cancel-password-request="loading = false"
   />
 </template>

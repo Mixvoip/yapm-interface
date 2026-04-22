@@ -6,7 +6,7 @@ import ThePatchPermissionsDialog from "components/ThePatchPermissionsDialog.vue"
 import { folderFieldOptions, passwordFieldOptions } from "components/Vault/mandatory-field-options";
 import { storeToRefs } from "pinia";
 import { useQuasar } from "quasar";
-import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { buildAuthData, usePasswordAccess } from "src/composables/usePasswordAccess";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import { max128CharsRule } from "src/functions/validation-rules/max-128-chars-rule";
 import { requiredRule } from "src/functions/validation-rules/required-rule";
@@ -14,8 +14,8 @@ import VaultService from "src/services/VaultService";
 import type { PatchVaultRequest } from "src/types/Requests/Vault/PatchVaultRequest";
 import type { GetVaultResponse } from "src/types/Responses/Vault/GetVaultResponse";
 import type { PatchVaultResponse } from "src/types/Responses/Vault/PatchVaultResponse";
-import { encryptionService } from "src/utils/encryption";
 import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import type { AuthMaterial } from "stores/auth-store";
 import { useAuthStore } from "stores/auth-store";
 import { ref, watchEffect } from "vue";
 import { useRouter } from "vue-router";
@@ -184,9 +184,9 @@ async function handleDeleteClick() {
   }
 }
 
-async function executeDeleteWithPassword(userPassword: string) {
-  const encryptedPassword = await encryptionService.encryptForServer(userPassword);
-  await VaultService.deleteVault(props.vaultInfo.id, encryptedPassword);
+async function executeDeleteWithPassword(authMaterial: AuthMaterial) {
+  const authData = await buildAuthData(authMaterial);
+  await VaultService.deleteVault(props.vaultInfo.id, authData);
 }
 
 function onUpdateDescription(value: string) {
@@ -409,7 +409,10 @@ function onUpdateDescription(value: string) {
     :subtitle="passwordAccess.dialogSubtitle.value"
     :is-loading="passwordAccess.isLoading.value"
     :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
     @cancel-password-request="loading = false"
   />
 </template>

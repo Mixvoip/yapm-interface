@@ -22,7 +22,7 @@ const limit = 50;
 
 /* ============= REFS ============ */
 const search = ref("");
-const allVaults = ref(false);
+const allVaults = ref(true);
 const isPasswordsLoading = ref(false);
 const isFoldersLoading = ref(false);
 const passwordResults = ref<PasswordForSearch[]>([]);
@@ -121,7 +121,7 @@ function onDialogHide() {
   hasFoldersApiError.value = false;
   passwordsNextPageUrl.value = null;
   foldersNextPageUrl.value = null;
-  allVaults.value = false;
+  allVaults.value = true;
 }
 
 async function triggerExternalSearch() {

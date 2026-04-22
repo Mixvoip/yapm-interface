@@ -1,6 +1,6 @@
 import type { AxiosResponse } from "axios";
 import { api } from "boot/axios";
-import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
+import type { ChangePasswordRequest } from "src/types/Requests/User/ChangePasswordRequest";
 import type { CreateUserRequest } from "src/types/Requests/User/CreateUserRequest";
 import type { GetUsersListRequest } from "src/types/Requests/User/GetUsersListRequest";
 import type { GetUsersTableRequest } from "src/types/Requests/User/GetUsersTableRequest";
@@ -11,6 +11,7 @@ import type { GetUsersListResponse } from "src/types/Responses/User/GetUsersList
 import type { GetUsersTableResponse } from "src/types/Responses/User/GetUsersTableResponse";
 import type { GetVaultsResponse } from "src/types/Responses/User/GetVaultsResponse";
 import type { PatchUserResponse } from "src/types/Responses/User/PatchUserResponse";
+import type { AuthenticationData } from "src/types/WebAuthn/AuthenticationData";
 
 export default class UserService {
   static #baseUrl = "/users";
@@ -55,12 +56,12 @@ export default class UserService {
     return api.post<T, R, D>(`${this.#baseUrl}/${id}/unblock`);
   }
 
-  static resetUser(id: string, encryptedPassword: ClientEncryptedData): Promise<AxiosResponse<never>> {
+  static resetUser(id: string, authData: AuthenticationData): Promise<AxiosResponse<never>> {
     type T = never;
     type R = AxiosResponse<T>;
-    type D = ClientEncryptedData;
+    type D = AuthenticationData;
 
-    return api.post<T, R, D>(`${this.#baseUrl}/${id}/reset`, encryptedPassword);
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/reset`, authData);
   }
 
   static patchUser(id: string, patchRequest: PatchUserRequest): Promise<AxiosResponse<PatchUserResponse>> {
@@ -73,5 +74,13 @@ export default class UserService {
 
   static getVaults(id: string): Promise<AxiosResponse<GetVaultsResponse>> {
     return api.get<GetVaultsResponse>(`${this.#baseUrl}/${id}/vaults`);
+  }
+
+  static changePassword(request: ChangePasswordRequest): Promise<AxiosResponse<never>> {
+    type T = never;
+    type R = AxiosResponse<T>;
+    type D = ChangePasswordRequest;
+
+    return api.post<T, R, D>("/change-password", request);
   }
 }

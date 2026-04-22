@@ -3,14 +3,15 @@ import type { AxiosError } from "axios";
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
 import type { QSelectOption } from "quasar";
 import { useQuasar } from "quasar";
-import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { buildAuthData, usePasswordAccess } from "src/composables/usePasswordAccess";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import FolderService from "src/services/FolderService";
 import PasswordService from "src/services/PasswordService";
 import type { FolderForSearch } from "src/types/Folder/FolderForSearch";
 import type { SearchRequest } from "src/types/Requests/SearchRequest";
-import type { VaultMinimisedWithGroupsAndMandatoryFields } from "src/types/Vault/VaultMinimisedWithGroupsAndMandatoryFields";
-import { encryptionService } from "src/utils/encryption";
+import type {
+  VaultMinimisedWithGroupsAndMandatoryFields
+} from "src/types/Vault/VaultMinimisedWithGroupsAndMandatoryFields";
 import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { PermissionHandler } from "src/utils/permission-handler";
 import { useAuthStore } from "stores/auth-store";
@@ -181,10 +182,10 @@ async function handleSave() {
   try {
     await executePasswordProtectedOperation(
       props.passwordId,
-      async (userPassword) => {
-        const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+      async (authMaterial) => {
+        const authData = await buildAuthData(authMaterial);
         await PasswordService.movePassword(props.passwordId, {
-          encryptedUserPassword: encryptedPassword,
+          authData,
           vaultId: selectedVault.value!.value.id,
           folderId: selectedFolder.value?.value.id ?? null,
         });
@@ -343,7 +344,11 @@ async function handleSave() {
     :subtitle="passwordAccess.dialogSubtitle.value"
     :is-loading="passwordAccess.isLoading.value"
     :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
+    @cancel-password-request="loading = false"
   />
 </template>
 

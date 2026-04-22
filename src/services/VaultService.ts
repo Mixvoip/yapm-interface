@@ -1,6 +1,5 @@
 import type { AxiosResponse } from "axios";
 import { api } from "boot/axios";
-import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
 import type { CreateVaultRequest } from "src/types/Requests/Vault/CreateVaultRequest";
 import type { PatchVaultPermissionsRequest } from "src/types/Requests/Vault/PatchVaultPermissionsRequest";
 import type { PatchVaultRequest } from "src/types/Requests/Vault/PatchVaultRequest";
@@ -11,6 +10,7 @@ import type { GetStructureResponse } from "src/types/Responses/Vault/GetStructur
 import type { GetVaultResponse } from "src/types/Responses/Vault/GetVaultResponse";
 import type { PatchVaultPermissionsResponse } from "src/types/Responses/Vault/PatchVaultPermissionsResponse";
 import type { PatchVaultResponse } from "src/types/Responses/Vault/PatchVaultResponse";
+import type { AuthenticationData } from "src/types/WebAuthn/AuthenticationData";
 
 export default class VaultService {
   static #baseUrl = "/vaults";
@@ -58,11 +58,11 @@ export default class VaultService {
     return api.patch<T, R, D>(`${this.#baseUrl}/${id}`, patchRequest);
   }
 
-  static deleteVault(id: string, data: ClientEncryptedData): Promise<AxiosResponse<never>> {
+  static deleteVault(id: string, authData: AuthenticationData): Promise<AxiosResponse<never>> {
     type T = never;
     type R = AxiosResponse<T>;
-    type D = ClientEncryptedData;
+    type D = AuthenticationData;
 
-    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, data);
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, authData);
   }
 }

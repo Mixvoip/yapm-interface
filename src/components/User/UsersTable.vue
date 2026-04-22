@@ -111,10 +111,12 @@ async function loadUsers(search = "") {
     </template>
 
     <template #body="props">
-      <q-tr :props="props" :class="!props.row.verified ? 'text-italic text-grey-6' : ''">
+      <q-tr
+        :props="props"
+        :class="[!props.row.verified ? 'text-italic text-grey-6' : '', !props.row.active ? 'blocked-row' : '']"
+      >
         <q-td v-for="col in props.cols" :key="col.name" :props="props">
           <template v-if="col.name === 'actions'">
-            <div v-show="!props.row.active" class="row-marker bg-negative" />
             <q-btn flat round dense color="primary" icon="visibility" size="sm" @click="showDetails(props.row)">
               <q-tooltip>Show Details</q-tooltip>
             </q-btn>
@@ -171,5 +173,13 @@ async function loadUsers(search = "") {
 <style scoped lang="scss">
 .maxSize {
   max-width: 200px;
+}
+
+:deep(.blocked-row) {
+  background-color: rgba($negative, 0.08);
+
+  @media (prefers-color-scheme: dark) {
+    background-color: rgba($dark-negative, 0.15);
+  }
 }
 </style>

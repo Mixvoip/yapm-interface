@@ -1,7 +1,7 @@
-import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
+import type { AuthenticationData } from "src/types/WebAuthn/AuthenticationData";
 
 export type PatchGroupRequest = {
   users?: string[];
   managers?: string[];
-  encryptedPassword: ClientEncryptedData;
+  authData: AuthenticationData;
 };

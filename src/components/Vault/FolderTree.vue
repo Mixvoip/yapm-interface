@@ -9,7 +9,7 @@ import { type FolderStructure, isFolderStructure } from "src/types/Folder/Folder
 import type { PasswordMinimised } from "src/types/Password/PasswordMinimised";
 import { useAuthStore } from "stores/auth-store";
 import { useVaultStore } from "stores/vault-store";
-import { nextTick, onBeforeMount, onBeforeUnmount, ref, watchPostEffect } from "vue";
+import { nextTick, onBeforeMount, onBeforeUnmount, ref, watch } from "vue";
 
 /* ============ PROPS ============ */
 
@@ -49,9 +49,20 @@ const selectedId = ref<string | null>(null);
 const scrollRef = ref<QVirtualScroll | null>(null);
 
 /* ============ HOOKS ============ */
-watchPostEffect(() => {
-  handleVaultReload();
-});
+watch(
+  () => props.vaultId,
+  () => {
+    void handleVaultReload();
+  },
+  { immediate: true }
+);
+
+watch(
+  () => [props.selectedFolderId, props.selectedPasswordId] as const,
+  ([folderId, passwordId]) => {
+    void handleSelectionChange(folderId, passwordId);
+  }
+);
 
 onBeforeMount(() => {
   window.addEventListener("vault:reload", handleVaultReload);
@@ -77,27 +88,26 @@ async function updateTree() {
     ...folders.map((f) => toTreeItem(f, "folder", null, 0)),
   ];
 
-  // Wait for the tree to be populated before handling selection
   await nextTick();
+  await handleSelectionChange(props.selectedFolderId, props.selectedPasswordId);
+}
 
-  if (props.selectedFolderId) {
-    await expandPathToFolder(props.selectedFolderId);
-    selectedId.value = props.selectedFolderId;
+async function handleSelectionChange(folderId?: string, passwordId?: string) {
+  if (folderId) {
+    await expandPathToFolder(folderId);
+    selectedId.value = folderId;
     scrollToSelected();
-  } else if (props.selectedPasswordId) {
-    // Check if the password is in the root level first
+  } else if (passwordId) {
     const passwordInRoot = flatTree.value.find(
-      (item) => item.id === props.selectedPasswordId && item.type === "password" && item.parentId === null
+      (item) => item.id === passwordId && item.type === "password" && item.parentId === null
     );
 
     if (passwordInRoot) {
-      // Password is at root level, just select it
-      selectedId.value = props.selectedPasswordId;
+      selectedId.value = passwordId;
       scrollToSelected();
     } else {
-      // Password is in a folder, expand the path
-      await expandPathToPassword(props.selectedPasswordId);
-      selectedId.value = props.selectedPasswordId;
+      await expandPathToPassword(passwordId);
+      selectedId.value = passwordId;
       scrollToSelected();
     }
   }

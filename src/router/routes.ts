@@ -19,6 +19,12 @@ const routes: RouteRecordRaw[] = [
         props: true,
         component: () => import("pages/RegisterPage.vue"),
       },
+      {
+        path: "time-based-share/:shareId",
+        component: () => import("pages/TimeBasedSharePage.vue"),
+        props: true,
+        meta: { requiresAuth: true },
+      },
     ],
     meta: { requiresAuth: false },
   },
@@ -66,6 +72,10 @@ const routes: RouteRecordRaw[] = [
         path: "my-shares",
         component: () => import("pages/MyShareProcessesPage.vue"),
         props: (route) => ({ search: route.query.search }),
+      },
+      {
+        path: "settings",
+        component: () => import("pages/SettingsPage.vue"),
       },
       {
         path: "vault/:vaultId",

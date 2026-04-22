@@ -1,6 +1,5 @@
 import type { AxiosResponse } from "axios";
 import { api } from "boot/axios";
-import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
 import type { PasswordWithGroups } from "src/types/Password/PasswordWithGroups";
 import type { CreateFolderRequest } from "src/types/Requests/Folder/CreateFolderRequest";
 import type { PatchFolderPermissionsRequest } from "src/types/Requests/Folder/PatchFolderPermissionsRequest";
@@ -14,6 +13,7 @@ import type { GetStructureResponse } from "src/types/Responses/Folder/GetStructu
 import type { PatchFolderPermissionsResponse } from "src/types/Responses/Folder/PatchFolderPermissionsResponse";
 import type { PatchFolderResponse } from "src/types/Responses/Folder/PatchFolderResponse";
 import type { SearchResponse } from "src/types/Responses/Folder/SearchResponse";
+import type { AuthenticationData } from "src/types/WebAuthn/AuthenticationData";
 
 export default class FolderService {
   static #baseUrl = "/folders";
@@ -65,12 +65,12 @@ export default class FolderService {
     return api.get<PasswordWithGroups[]>(`${this.#baseUrl}/${id}/passwords`);
   }
 
-  static deleteFolder(id: string, data: ClientEncryptedData): Promise<AxiosResponse<never>> {
+  static deleteFolder(id: string, authData: AuthenticationData): Promise<AxiosResponse<never>> {
     type T = never;
     type R = AxiosResponse<T>;
-    type D = ClientEncryptedData;
+    type D = AuthenticationData;
 
-    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, data);
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, authData);
   }
 
   static searchFolders(searchRequest: SearchRequest): Promise<AxiosResponse<SearchResponse>> {

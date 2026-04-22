@@ -166,6 +166,14 @@ function redirect(id: string) {
           <q-tooltip v-if="miniState" anchor="center end" self="center start" :offset="[2, 0]"> My shares </q-tooltip>
         </q-item>
 
+        <q-item clickable to="/settings" active-class="bg-primary text-white" @click.stop class="q-pa-sm">
+          <q-item-section avatar class="items-center">
+            <q-icon name="settings" size="sm" />
+          </q-item-section>
+          <q-item-section>Settings</q-item-section>
+          <q-tooltip v-if="miniState" anchor="center end" self="center start" :offset="[2, 0]"> Settings </q-tooltip>
+        </q-item>
+
         <q-item clickable class="q-pa-sm" @click.stop="logout('manual')">
           <q-item-section avatar class="items-center">
             <q-icon name="logout" color="negative" size="sm" />

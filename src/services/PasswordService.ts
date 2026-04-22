@@ -1,9 +1,7 @@
 import type { AxiosResponse } from "axios";
 import { api } from "boot/axios";
-import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
 import type { CreatePasswordRequest } from "src/types/Requests/Password/CreatePasswordRequest";
-import type { GetSensitiveDataRequest } from "src/types/Requests/Password/GetSensitiveDataRequest";
-import type { GetTotpDataRequest } from "src/types/Requests/Password/GetTotpDataRequest";
+import type { ImportPasswordsRequest } from "src/types/Requests/Password/ImportPasswordsRequest";
 import type { MovePasswordRequest } from "src/types/Requests/Password/MovePasswordRequest";
 import type { PatchPasswordRequest } from "src/types/Requests/Password/PatchPasswordRequest";
 import type { PatchPasswordPermissionsRequest } from "src/types/Requests/Password/PatchPermissionsRequest";
@@ -15,8 +13,10 @@ import type { CreatePasswordResponse } from "src/types/Responses/Password/Create
 import type { GetPasswordResponse } from "src/types/Responses/Password/GetPasswordResponse";
 import type { GetSensitiveDataResponse } from "src/types/Responses/Password/GetSensitiveDataResponse";
 import type { GetTotpDataResponse } from "src/types/Responses/Password/GetTotpDataResponse";
+import type { ImportPasswordsResponse } from "src/types/Responses/Password/ImportPasswordsResponse";
 import type { PatchPasswordResponse } from "src/types/Responses/Password/PatchPasswordResponse";
 import type { SearchResponse } from "src/types/Responses/Password/SearchResponse";
+import type { AuthenticationData } from "src/types/WebAuthn/AuthenticationData";
 
 export default class PasswordService {
   static #baseUrl = "/passwords";
@@ -41,20 +41,20 @@ export default class PasswordService {
     return api.patch<T, R, D>(`${this.#baseUrl}/${id}`, patchRequest);
   }
 
-  static getSensitiveData(id: string, data: GetSensitiveDataRequest): Promise<AxiosResponse<GetSensitiveDataResponse>> {
+  static getSensitiveData(id: string, authData: AuthenticationData): Promise<AxiosResponse<GetSensitiveDataResponse>> {
     type T = GetSensitiveDataResponse;
     type R = AxiosResponse<T>;
-    type D = GetSensitiveDataRequest;
+    type D = AuthenticationData;
 
-    return api.post<T, R, D>(`${this.#baseUrl}/${id}/sensitive`, data);
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/sensitive`, authData);
   }
 
-  static getTotpData(id: string, data: GetTotpDataRequest): Promise<AxiosResponse<GetTotpDataResponse>> {
+  static getTotpData(id: string, authData: AuthenticationData): Promise<AxiosResponse<GetTotpDataResponse>> {
     type T = GetTotpDataResponse;
     type R = AxiosResponse<T>;
-    type D = GetTotpDataRequest;
+    type D = AuthenticationData;
 
-    return api.post<T, R, D>(`${this.#baseUrl}/${id}/totp`, data);
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/totp`, authData);
   }
 
   static getChangelogSummary(id: string, all: boolean = false): Promise<AxiosResponse<ChangelogSummaryResponse>> {
@@ -89,12 +89,12 @@ export default class PasswordService {
     return api.patch<T, R, D>(`${this.#baseUrl}/${id}/permissions`, data);
   }
 
-  static deletePassword(id: string, data: ClientEncryptedData): Promise<AxiosResponse<never>> {
+  static deletePassword(id: string, authData: AuthenticationData): Promise<AxiosResponse<never>> {
     type T = never;
     type R = AxiosResponse<T>;
-    type D = ClientEncryptedData;
+    type D = AuthenticationData;
 
-    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, data);
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, authData);
   }
 
   static movePassword(id: string, data: MovePasswordRequest): Promise<AxiosResponse<never>> {
@@ -103,5 +103,13 @@ export default class PasswordService {
     type D = MovePasswordRequest;
 
     return api.post<T, R, D>(`${this.#baseUrl}/${id}/move`, data);
+  }
+
+  static importPasswords(data: ImportPasswordsRequest): Promise<AxiosResponse<ImportPasswordsResponse>> {
+    type T = ImportPasswordsResponse;
+    type R = AxiosResponse<T>;
+    type D = ImportPasswordsRequest;
+
+    return api.post<T, R, D>(`${this.#baseUrl}/import`, data);
   }
 }

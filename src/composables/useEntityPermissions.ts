@@ -1,6 +1,5 @@
 import { Notify } from "quasar";
-import { usePasswordAccess } from "src/composables/usePasswordAccess";
-import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import { buildAuthData, usePasswordAccess } from "src/composables/usePasswordAccess";
 import FolderService from "src/services/FolderService";
 import PasswordService from "src/services/PasswordService";
 import VaultService from "src/services/VaultService";
@@ -17,7 +16,8 @@ import type { PatchVaultPermissionsRequest } from "src/types/Requests/Vault/Patc
 import type { RequestVaultGroupPermission } from "src/types/Requests/Vault/RequestVaultGroupPermission";
 import type { PatchFolderPermissionsResponse } from "src/types/Responses/Folder/PatchFolderPermissionsResponse";
 import type { PatchVaultPermissionsResponse } from "src/types/Responses/Vault/PatchVaultPermissionsResponse";
-import { encryptionService } from "src/utils/encryption";
+import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import type { AuthMaterial } from "stores/auth-store";
 import { useRouter } from "vue-router";
 
 export type EntityType = "password" | "folder" | "vault";
@@ -38,12 +38,12 @@ export function useEntityPermissions() {
     passwordId: string,
     groups: RequestPasswordGroupPermission[],
     userPermissions: UserPermissionDto[],
-    userPassword: string
+    authMaterial: AuthMaterial
   ): Promise<void> {
-    const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+    const authData = await buildAuthData(authMaterial);
 
     const payload: PatchPasswordPermissionsRequest = {
-      encryptedPassword,
+      authData,
       groups,
       userPermissions: userPermissions.length > 0 ? userPermissions : undefined,
     };
@@ -59,12 +59,12 @@ export function useEntityPermissions() {
     groups: RequestFolderGroupPermission[],
     userPermissions: UserPermissionWithPartialDto[],
     cascade: boolean,
-    userPassword: string
+    authMaterial: AuthMaterial
   ): Promise<PatchFolderPermissionsResponse> {
-    const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+    const authData = await buildAuthData(authMaterial);
 
     const payload: PatchFolderPermissionsRequest = {
-      encryptedPassword,
+      authData,
       groups,
       userPermissions: userPermissions.length > 0 ? userPermissions : undefined,
       cascade,
@@ -82,12 +82,12 @@ export function useEntityPermissions() {
     groups: RequestVaultGroupPermission[],
     userPermissions: UserPermissionWithPartialDto[],
     cascade: boolean,
-    userPassword: string
+    authMaterial: AuthMaterial
   ): Promise<PatchVaultPermissionsResponse> {
-    const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+    const authData = await buildAuthData(authMaterial);
 
     const payload: PatchVaultPermissionsRequest = {
-      encryptedPassword,
+      authData,
       groups,
       userPermissions: userPermissions.length > 0 ? userPermissions : undefined,
       cascade,
@@ -132,12 +132,12 @@ export function useEntityPermissions() {
   ): Promise<void> {
     const entityLabel = entityType.charAt(0).toUpperCase() + entityType.slice(1);
 
-    const operationHandler = async (userPassword: string) => {
+    const operationHandler = async (authMaterial: AuthMaterial) => {
       let response: PatchFolderPermissionsResponse | null = null;
 
       switch (entityType) {
         case "password":
-          await executePasswordPermissions(entityId, groups, toUserPermissionDto(users), userPassword);
+          await executePasswordPermissions(entityId, groups, toUserPermissionDto(users), authMaterial);
           break;
         case "folder":
           if (groups.length > 0 && !isFolderArray(groups)) {
@@ -148,7 +148,7 @@ export function useEntityPermissions() {
             groups as RequestFolderGroupPermission[],
             toUserPermissionWithPartialDto(users),
             cascade ?? false,
-            userPassword
+            authMaterial
           );
           break;
         case "vault":
@@ -160,7 +160,7 @@ export function useEntityPermissions() {
             groups as RequestVaultGroupPermission[],
             toUserPermissionWithPartialDto(users),
             cascade ?? false,
-            userPassword
+            authMaterial
           );
           break;
         default:

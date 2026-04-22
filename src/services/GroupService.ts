@@ -1,6 +1,5 @@
 import type { AxiosResponse } from "axios";
 import { api } from "boot/axios";
-import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
 import type { CreateGroupRequest } from "src/types/Requests/Group/CreateGroupRequest";
 import type { GetGroupsTableRequest } from "src/types/Requests/Group/GetGroupsTableRequest";
 import type { PatchGroupRequest } from "src/types/Requests/Group/PatchGroupRequest";
@@ -10,6 +9,7 @@ import type { GetGroupResponse } from "src/types/Responses/Group/GetGroupRespons
 import type { GetGroupsListResponse } from "src/types/Responses/Group/GetGroupsListResponse";
 import type { GetGroupsTableResponse } from "src/types/Responses/Group/GetGroupsTableResponse";
 import type { PatchGroupResponse } from "src/types/Responses/Group/PatchGroupResponse";
+import type { AuthenticationData } from "src/types/WebAuthn/AuthenticationData";
 
 export default class GroupService {
   static #baseUrl = "/groups";
@@ -46,11 +46,11 @@ export default class GroupService {
     return api.patch<T, R, D>(`${this.#baseUrl}/${id}`, patchRequest);
   }
 
-  static deleteGroup(id: string, data: ClientEncryptedData): Promise<AxiosResponse<never>> {
+  static deleteGroup(id: string, authData: AuthenticationData): Promise<AxiosResponse<never>> {
     type T = never;
     type R = AxiosResponse<T>;
-    type D = ClientEncryptedData;
+    type D = AuthenticationData;
 
-    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, data);
+    return api.post<T, R, D>(`${this.#baseUrl}/${id}/delete`, authData);
   }
 }

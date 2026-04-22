@@ -83,7 +83,11 @@ async function quickCopyTotp() {
     :is-loading="passwordAccess.isLoading.value"
     :title="passwordAccess.dialogTitle.value"
     :subtitle="passwordAccess.dialogSubtitle.value"
+    :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
   />
 </template>
 
