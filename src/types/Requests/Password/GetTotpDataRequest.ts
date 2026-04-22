@@ -1,3 +1,3 @@
-import type { ClientEncryptedData } from "src/types/Encryption/ClientEncryptedData";
+import type { AuthenticationData } from "src/types/WebAuthn/AuthenticationData";
 
-export type GetTotpDataRequest = ClientEncryptedData;
+export type GetTotpDataRequest = AuthenticationData;

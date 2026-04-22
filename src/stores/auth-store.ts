@@ -10,9 +10,22 @@ import { verifyJwt } from "src/utils/jwt";
 import { useVaultStore } from "stores/vault-store";
 import { computed, ref } from "vue";
 
+export type AuthMaterial =
+  | { method: "password"; password: string }
+  | { method: "prf"; prfDerivedKey: Uint8Array; credentialId: string; cacheOnUse: boolean };
+
 export interface CachedPasswordData {
   encryptedPassword: string;
   nonce: string;
+  timestamp: number;
+  expirationTime: number;
+}
+
+export interface CachedAuthData {
+  method: "password" | "prf";
+  encryptedValue: string;
+  nonce: string;
+  credentialId?: string;
   timestamp: number;
   expirationTime: number;
 }
@@ -27,6 +40,8 @@ export const useAuthStore = defineStore("auth", () => {
 
   // Password caching state
   const cachedPasswordData = ref<CachedPasswordData | null>(null);
+  const cachedAuthData = ref<CachedAuthData | null>(null);
+  const hasPasskeys = ref(false);
 
   const isAuthenticated = computed(() => token.value !== null || refreshToken.value !== null);
   const username = computed(() => userInfo.value?.username);
@@ -132,6 +147,7 @@ export const useAuthStore = defineStore("auth", () => {
       const res = await UserService.getUser(userInfo.value.user_id);
       fullUserInfo.value = res.data;
       groupIds.value = res.data.groups.map((group) => group.id) ?? [];
+      hasPasskeys.value = res.data.hasPasskeys;
     } catch {
       logout("expired");
     }
@@ -140,9 +156,24 @@ export const useAuthStore = defineStore("auth", () => {
     await vault.loadVaults(userInfo.value.user_id);
   }
 
+  async function loginWithTokens(tokenData: { token: string; refresh_token: string }) {
+    token.value = tokenData.token;
+    refreshToken.value = tokenData.refresh_token;
+
+    await loadFullUserInfo();
+
+    localStorage.setItem("accessToken", token.value);
+    localStorage.setItem("refreshToken", refreshToken.value);
+    localStorage.setItem("userInfo", JSON.stringify(userInfo.value));
+    localStorage.setItem("isGroupManager", isGroupManager.value?.toString() ?? "false");
+    localStorage.setItem("groupIds", JSON.stringify(groupIds.value));
+  }
+
   function logout(reason?: "expired" | "manual") {
     clearStorage();
-    clearPasswordCache(); // Clear password cache on logout
+    clearPasswordCache();
+    clearAuthMaterialCache();
+    hasPasskeys.value = false;
     vault.resetVaults();
 
     // Reset encryption service
@@ -236,6 +267,100 @@ export const useAuthStore = defineStore("auth", () => {
     cachedPasswordData.value = null;
   }
 
+  // ============================
+  // AUTH MATERIAL CACHING METHODS
+  // ============================
+
+  async function cacheAuthMaterial(material: AuthMaterial, durationMinutes: number): Promise<void> {
+    if (durationMinutes === 0) {
+      clearAuthMaterialCache();
+      return;
+    }
+
+    try {
+      const valueToCache =
+        material.method === "password"
+          ? material.password
+          : encryptionService.uint8ArrayToBase64(material.prfDerivedKey);
+
+      const encryptedData = await encryptionService.encryptPasswordForCache(valueToCache);
+
+      const now = Date.now();
+      cachedAuthData.value = {
+        method: material.method,
+        encryptedValue: encryptedData.encryptedPassword,
+        nonce: encryptedData.nonce,
+        credentialId: material.method === "prf" ? material.credentialId : undefined,
+        timestamp: now,
+        expirationTime: now + durationMinutes * 60 * 1000,
+      };
+    } catch (error) {
+      console.error("Failed to cache auth material:", error);
+    }
+  }
+
+  async function getCachedAuthMaterial(): Promise<AuthMaterial | null> {
+    try {
+      if (!cachedAuthData.value) {
+        return null;
+      }
+
+      const now = Date.now();
+      if (now > cachedAuthData.value.expirationTime) {
+        clearAuthMaterialCache();
+        return null;
+      }
+
+      const decryptedValue = await encryptionService.decryptCachedPassword(
+        cachedAuthData.value.encryptedValue,
+        cachedAuthData.value.nonce
+      );
+
+      if (cachedAuthData.value.method === "prf") {
+        const credentialId = cachedAuthData.value.credentialId;
+        if (!credentialId) {
+          clearAuthMaterialCache();
+          return null;
+        }
+        return {
+          method: "prf",
+          prfDerivedKey: encryptionService.base64ToUint8Array(decryptedValue),
+          credentialId,
+          cacheOnUse: true,
+        };
+      }
+
+      return { method: "password", password: decryptedValue };
+    } catch (error) {
+      console.error("Failed to retrieve cached auth material:", error);
+      clearAuthMaterialCache();
+      return null;
+    }
+  }
+
+  function hasCachedAuthMaterial(): boolean {
+    try {
+      if (!cachedAuthData.value) {
+        return false;
+      }
+
+      const now = Date.now();
+      if (now > cachedAuthData.value.expirationTime) {
+        clearAuthMaterialCache();
+        return false;
+      }
+
+      return true;
+    } catch {
+      clearAuthMaterialCache();
+      return false;
+    }
+  }
+
+  function clearAuthMaterialCache(): void {
+    cachedAuthData.value = null;
+  }
+
   return {
     token,
     refreshToken,
@@ -247,7 +372,9 @@ export const useAuthStore = defineStore("auth", () => {
     isGroupManager,
     managedGroupIds,
     groupIds,
+    hasPasskeys,
     login,
+    loginWithTokens,
     refresh,
     logout,
     loadStorage,
@@ -257,5 +384,11 @@ export const useAuthStore = defineStore("auth", () => {
     getCachedPassword,
     hasCachedPassword,
     clearPasswordCache,
+
+    // Auth material caching methods
+    cacheAuthMaterial,
+    getCachedAuthMaterial,
+    hasCachedAuthMaterial,
+    clearAuthMaterialCache,
   };
 });

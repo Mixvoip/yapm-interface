@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { AxiosError } from "axios";
 import { Notify } from "quasar";
+import { useWebAuthn } from "src/composables/useWebAuthn";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import { requiredRule } from "src/functions/validation-rules/required-rule";
 import { encryptionService } from "src/utils/encryption";
 import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import { isWebAuthnSupported } from "src/utils/webauthn";
 import { useAuthStore } from "stores/auth-store";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
@@ -25,12 +27,16 @@ const emailRule = (val: string) => /.+@.+\..+/.test(val) || "Must be a valid ema
 
 const passwordVisible = ref(false);
 const loading = ref(false);
+const passkeyLoading = ref(false);
+const webAuthnSupported = ref(isWebAuthnSupported());
 
 const form = ref<{ email: string; password: string }>({
   email: "",
   password: "",
 });
 const cachePassword = ref<boolean>(false);
+
+const webAuthn = useWebAuthn();
 
 /* ============ HOOKS ============ */
 
@@ -71,6 +77,48 @@ async function onSubmit() {
     handleGenericAxiosError(err);
   } finally {
     loading.value = false;
+  }
+}
+
+async function onPasskeyLogin() {
+  passkeyLoading.value = true;
+
+  try {
+    await webAuthn.loginWithDiscoverablePasskey();
+
+    Notify.create({
+      type: "positive",
+      message: "Successfully logged in with passkey!",
+      position: NOTIFICATION_POSITION,
+    });
+
+    void $router.push("/");
+  } catch (err) {
+    if (err instanceof AxiosError && err.status === 401) {
+      Notify.create({
+        type: "negative",
+        message: err.response?.data.message || "Passkey login failed.",
+        position: NOTIFICATION_POSITION,
+      });
+      return;
+    }
+
+    if (err instanceof DOMException && err.name === "NotAllowedError") {
+      return;
+    }
+
+    if (err instanceof Error && !(err instanceof AxiosError)) {
+      Notify.create({
+        type: "negative",
+        message: err.message,
+        position: NOTIFICATION_POSITION,
+      });
+      return;
+    }
+
+    handleGenericAxiosError(err);
+  } finally {
+    passkeyLoading.value = false;
   }
 }
 </script>
@@ -121,6 +169,24 @@ async function onSubmit() {
         />
 
         <my-q-btn type="submit" label="Login" color="primary" :loading="loading" class="full-width" />
+
+        <template v-if="webAuthnSupported">
+          <div class="row items-center q-my-md">
+            <q-separator class="col" />
+            <span class="q-mx-sm text-grey-6 text-caption">or</span>
+            <q-separator class="col" />
+          </div>
+
+          <my-q-btn
+            label="Login with Passkey"
+            color="primary"
+            outline
+            class="full-width"
+            :loading="passkeyLoading"
+            :disable="loading"
+            @click="onPasskeyLogin"
+          />
+        </template>
       </my-q-form>
     </q-card-section>
   </my-q-card>

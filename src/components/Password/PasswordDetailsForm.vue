@@ -4,12 +4,13 @@ import AutoSelect from "components/AutoSelect.vue";
 import QuickCopyDropdown from "components/Password/QuickCopyDropdown.vue";
 import TheMovePasswordDialog from "components/Password/TheMovePasswordDialog.vue";
 import ThePatchSensitiveDataDialog from "components/Password/ThePatchSensitiveDataDialog.vue";
+import TheTimeBasedShareDialog from "components/Password/TheTimeBasedShareDialog.vue";
 import TotpDisplay from "components/Password/TotpDisplay.vue";
 import PermissionsAccess from "components/Permissions/PermissionsAccess.vue";
 import ThePatchPermissionsDialog from "components/ThePatchPermissionsDialog.vue";
 import UrlInput from "components/UrlInput.vue";
 import { useQuasar, type ValidationRule } from "quasar";
-import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { buildAuthData, usePasswordAccess } from "src/composables/usePasswordAccess";
 import { PasswordField } from "src/enums/PasswordField";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import { requiredRule } from "src/functions/validation-rules/required-rule";
@@ -17,8 +18,8 @@ import PasswordService from "src/services/PasswordService";
 import type { PatchPasswordRequest } from "src/types/Requests/Password/PatchPasswordRequest";
 import type { GetPasswordResponse } from "src/types/Responses/Password/GetPasswordResponse";
 import type { TotpConfig } from "src/types/Totp/TotpConfig";
-import { encryptionService } from "src/utils/encryption";
 import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import type { AuthMaterial } from "stores/auth-store";
 import { useVaultStore } from "stores/vault-store";
 import { onUnmounted, ref, watchEffect } from "vue";
 import { useRouter } from "vue-router";
@@ -60,6 +61,7 @@ const targetRules = ref<ValidationRule[]>([]);
 const showPatchSensitiveDataDialog = ref(false);
 const showPatchPermissionsDialog = ref(false);
 const showMovePasswordDialog = ref(false);
+const showTimeBasedShareDialog = ref(false);
 const confirmDeletion = ref(false);
 let confirmTimeout: ReturnType<typeof setTimeout> | undefined = undefined;
 const loading = ref(false);
@@ -317,9 +319,9 @@ async function handleDeleteClick() {
   }
 }
 
-async function executeDeleteWithPassword(userPassword: string) {
-  const encryptedPassword = await encryptionService.encryptForServer(userPassword);
-  await PasswordService.deletePassword(props.passwordId, encryptedPassword);
+async function executeDeleteWithPassword(authMaterial: AuthMaterial) {
+  const authData = await buildAuthData(authMaterial);
+  await PasswordService.deletePassword(props.passwordId, authData);
 }
 
 function onUpdateDescription(value: string) {
@@ -365,7 +367,12 @@ function onUpdateDescription(value: string) {
               <template v-else> Delete password </template>
             </q-tooltip>
           </q-btn>
-          <q-btn flat dense icon="drive_file_move" @click="showMovePasswordDialog = true" />
+          <q-btn flat dense icon="drive_file_move" @click="showMovePasswordDialog = true">
+            <q-tooltip>Move password</q-tooltip>
+          </q-btn>
+          <q-btn flat dense icon="share" @click="showTimeBasedShareDialog = true">
+            <q-tooltip>Share temporarily</q-tooltip>
+          </q-btn>
         </template>
 
         <template v-else>
@@ -594,7 +601,10 @@ function onUpdateDescription(value: string) {
     :subtitle="passwordAccess.dialogSubtitle.value"
     :is-loading="passwordAccess.isLoading.value"
     :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
     @cancel-password-request="loading = false"
   />
 
@@ -613,6 +623,12 @@ function onUpdateDescription(value: string) {
     :vault-id="vaultId"
     :folder-id="passwordInfo.folder?.id"
     @moved="onPasswordMoved"
+  />
+
+  <TheTimeBasedShareDialog
+    v-model="showTimeBasedShareDialog"
+    :password-id="passwordId"
+    :password-title="passwordInfo.title"
   />
 </template>
 

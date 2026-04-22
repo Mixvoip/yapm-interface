@@ -2,14 +2,13 @@
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
 import { storeToRefs } from "pinia";
 import { type QSelectOption, useQuasar } from "quasar";
-import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { buildAuthData, usePasswordAccess } from "src/composables/usePasswordAccess";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import GroupService from "src/services/GroupService";
 import UserService from "src/services/UserService";
 import type { GroupMinimised } from "src/types/Group/GroupMinimised";
 import type { PatchUserRequest } from "src/types/Requests/User/PatchUserRequest";
 import type { UserWithGroups } from "src/types/User/UserWithGroups";
-import { encryptionService } from "src/utils/encryption";
 import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
 import { useAuthStore } from "stores/auth-store";
 import { ref } from "vue";
@@ -187,9 +186,9 @@ async function handleResetClick() {
   try {
     await passwordAccess.executePasswordProtectedOperation(
       props.userId,
-      async (userPassword) => {
-        const encrypted = await encryptionService.encryptForServer(userPassword);
-        await UserService.resetUser(props.userId, encrypted);
+      async (authMaterial) => {
+        const authData = await buildAuthData(authMaterial);
+        await UserService.resetUser(props.userId, authData);
       },
       {
         allowCaching: false,
@@ -318,7 +317,10 @@ function onSave() {
     :subtitle="passwordAccess.dialogSubtitle.value"
     :is-loading="passwordAccess.isLoading.value"
     :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
     @cancel-password-request="loading = false"
   />
 </template>

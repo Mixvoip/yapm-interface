@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
 import { type QSelectOption, useQuasar } from "quasar";
-import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { buildAuthData, usePasswordAccess } from "src/composables/usePasswordAccess";
 import { handleGenericAxiosError } from "src/functions/handle-generic-axios-error";
 import GroupService from "src/services/GroupService";
 import UserService from "src/services/UserService";
 import type { GroupWithUsersAndMangers } from "src/types/Group/GroupWithUsersAndMangers";
 import type { PatchGroupRequest } from "src/types/Requests/Group/PatchGroupRequest";
 import type { UserMinimised } from "src/types/User/UserMinimised";
-import { encryptionService } from "src/utils/encryption";
 import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import type { AuthMaterial } from "stores/auth-store";
 import { useAuthStore } from "stores/auth-store";
 import { computed, ref } from "vue";
 
@@ -136,7 +136,7 @@ function hasChanges(): boolean {
   );
 }
 
-async function executePatchWithPassword(userPassword: string): Promise<void> {
+async function executePatchWithPassword(authMaterial: AuthMaterial): Promise<void> {
   if (groupInfo.value === null || unchangedGroupInfo === null) {
     throw new Error("Group information not loaded");
   }
@@ -167,11 +167,11 @@ async function executePatchWithPassword(userPassword: string): Promise<void> {
     return;
   }
 
-  const encryptedPassword = await encryptionService.encryptForServer(userPassword);
+  const authData = await buildAuthData(authMaterial);
   const groupPatchRequest: PatchGroupRequest = {
     users: patchRequest.users ?? undefined,
     managers: patchRequest.managers ?? undefined,
-    encryptedPassword: encryptedPassword,
+    authData,
   };
 
   const res = await GroupService.patchGroup(props.groupId, groupPatchRequest);
@@ -248,9 +248,9 @@ async function handleDeleteClick() {
   }
 }
 
-async function executeDeleteWithPassword(userPassword: string): Promise<void> {
-  const encryptedPassword = await encryptionService.encryptForServer(userPassword);
-  await GroupService.deleteGroup(props.groupId, encryptedPassword);
+async function executeDeleteWithPassword(authMaterial: AuthMaterial): Promise<void> {
+  const authData = await buildAuthData(authMaterial);
+  await GroupService.deleteGroup(props.groupId, authData);
 }
 </script>
 
@@ -317,7 +317,10 @@ async function executeDeleteWithPassword(userPassword: string): Promise<void> {
     :subtitle="passwordAccess.dialogSubtitle.value"
     :is-loading="passwordAccess.isLoading.value"
     :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
     @cancel-password-request="loading = false"
   />
 </template>

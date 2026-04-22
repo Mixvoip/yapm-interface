@@ -147,7 +147,7 @@ function onHide() {
         <my-q-form @submit.prevent="submit">
           <div class="row q-col-gutter-md">
             <!-- Left column: Basic fields and Description -->
-            <div :class="isPrivateVault ? 'col-12' : 'col-12 col-md-6'">
+            <div :class="isPrivateVault ? 'col-12' : 'col-12 col-md-6 left-column'">
               <div class="column q-gutter-sm">
                 <q-input
                   v-model="form.name"
@@ -214,5 +214,16 @@ function onHide() {
   &.card--narrow {
     width: 500px;
   }
+}
+
+.left-column {
+  overflow: hidden;
+}
+
+:deep(.q-editor__content) {
+  overflow-wrap: break-word;
+  word-break: break-word;
+  max-height: 10em;
+  overflow-y: auto;
 }
 </style>

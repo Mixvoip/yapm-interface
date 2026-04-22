@@ -6,4 +6,5 @@ export enum AuditAction {
   SuccessfulLogin = "successful_login",
   FailedLogin = "failed_login",
   RefreshedToken = "refreshed_token",
+  PasskeyLogin = "passkey_login",
 }

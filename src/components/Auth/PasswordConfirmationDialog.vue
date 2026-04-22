@@ -10,9 +10,13 @@ const props = withDefaults(
     subtitle?: string;
     isLoading?: boolean;
     allowCaching?: boolean;
+    showPasskeyOption?: boolean;
+    passkeyLoading?: boolean;
   }>(),
   {
     allowCaching: true,
+    showPasskeyOption: false,
+    passkeyLoading: false,
   }
 );
 
@@ -25,6 +29,7 @@ const emit = defineEmits<{
     },
   ];
   "cancel-password-request": [];
+  "passkey-requested": [];
 }>();
 
 /* ============= REFS ============ */
@@ -68,12 +73,12 @@ function handleSubmit() {
           {{ props.subtitle || "Enter your password to view sensitive data" }}
         </div>
       </q-card-section>
-      <q-card-section>
+      <q-card-section class="q-pt-none">
         <my-q-form @submit="handleSubmit">
           <q-input
             v-model="password"
             :type="passwordVisible ? 'text' : 'password'"
-            label="Your Password"
+            label="Your password"
             filled
             :rules="[requiredRule]"
             autofocus
@@ -110,6 +115,24 @@ function handleSubmit() {
           </q-card-actions>
         </my-q-form>
       </q-card-section>
+      <template v-if="props.showPasskeyOption">
+        <q-card-section class="q-pt-none">
+          <div class="row items-center q-mb-md">
+            <q-separator class="col" />
+            <span class="q-mx-sm text-grey-6 text-caption">or</span>
+            <q-separator class="col" />
+          </div>
+          <my-q-btn
+            class="full-width"
+            label="Use passkey"
+            color="primary"
+            outline
+            :loading="props.passkeyLoading"
+            :disable="props.isLoading"
+            @click="emit('passkey-requested')"
+          />
+        </q-card-section>
+      </template>
     </my-q-card>
   </q-dialog>
 </template>

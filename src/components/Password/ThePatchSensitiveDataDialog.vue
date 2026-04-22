@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import PasswordConfirmationDialog from "components/Auth/PasswordConfirmationDialog.vue";
-import InputToggle from "components/InputToggle.vue";
 import TotpSecretKeyInput from "components/Password/TotpSecretKeyInput.vue";
 import { Notify } from "quasar";
-import { usePasswordAccess } from "src/composables/usePasswordAccess";
+import { buildAuthData, usePasswordAccess } from "src/composables/usePasswordAccess";
 import { requiredRule } from "src/functions/validation-rules/required-rule";
 import PasswordService from "src/services/PasswordService";
 import type { PatchSensitiveDataRequest } from "src/types/Requests/Password/PatchSensitiveDataRequest";
@@ -12,6 +11,7 @@ import { TotpDigits } from "src/types/Totp/TotpDigits";
 import { TotpPeriod } from "src/types/Totp/TotpPeriod";
 import { encryptionService } from "src/utils/encryption";
 import { NOTIFICATION_POSITION } from "src/utils/notification-defaults";
+import type { AuthMaterial } from "stores/auth-store";
 import { ref } from "vue";
 
 /* ============ INTERFACES ============ */
@@ -59,17 +59,17 @@ const totpPeriod = ref<TotpPeriod>(TotpPeriod.Thirty);
 const totpDigits = ref<TotpDigits>(TotpDigits.Six);
 
 /* =========== METHODS =========== */
-async function executePatchWithPassword(
+async function executePatchWithAuth(
   passwordId: string,
   patchData: PatchSensitiveDataInput,
-  userPassword: string
+  authMaterial: AuthMaterial
 ): Promise<void> {
-  // Encrypt user password
-  const encryptedUserPassword = await encryptionService.encryptForServer(userPassword);
+  // Build auth data
+  const authData = await buildAuthData(authMaterial);
 
   // Build the patch request
   const patchRequest: PatchSensitiveDataRequest = {
-    encryptedUserPassword: encryptedUserPassword,
+    authData,
   };
 
   // Add password if enabled
@@ -144,8 +144,8 @@ async function handleSave() {
 
   try {
     // Create custom handler for this specific patch operation
-    const patchHandler = async (userPassword: string) => {
-      await executePatchWithPassword(props.passwordId, patchData, userPassword);
+    const patchHandler = async (authMaterial: AuthMaterial) => {
+      await executePatchWithAuth(props.passwordId, patchData, authMaterial);
     };
 
     await passwordAccess.executePasswordProtectedOperation(props.passwordId, patchHandler, {
@@ -185,58 +185,61 @@ async function handleSave() {
       </q-card-section>
       <q-card-section>
         <my-q-form class="q-gutter-y-sm" @submit.prevent="handleSave">
-          <InputToggle v-model="enableUsernameEdit">
-            <template #default="{ disabled }">
-              <q-input
-                v-model="usernameInput"
-                type="text"
-                label="Username"
-                filled
-                :disable="disabled"
-                hint="Leave empty to clear username"
+          <q-input
+            v-model="usernameInput"
+            type="text"
+            label="Username"
+            filled
+            :disable="!enableUsernameEdit"
+            hint="Leave empty to clear username"
+            class="toggleable-input"
+          >
+            <template #prepend>
+              <q-checkbox v-model="enableUsernameEdit" />
+            </template>
+          </q-input>
+
+          <q-input
+            v-model="passwordInput"
+            :type="passwordVisible ? 'text' : 'password'"
+            label="Password"
+            lazy-rules="ondemand"
+            :rules="enablePasswordEdit ? [requiredRule] : []"
+            filled
+            :disable="!enablePasswordEdit"
+            bottom-slots
+            class="toggleable-input"
+          >
+            <template #prepend>
+              <q-checkbox v-model="enablePasswordEdit" />
+            </template>
+            <template #append>
+              <q-icon
+                :name="passwordVisible ? 'visibility_off' : 'visibility'"
+                class="cursor-pointer"
+                @click="passwordVisible = !passwordVisible"
               />
             </template>
-          </InputToggle>
-
-          <InputToggle v-model="enablePasswordEdit">
-            <template #default="{ disabled }">
-              <q-input
-                v-model="passwordInput"
-                :type="passwordVisible ? 'text' : 'password'"
-                label="Password"
-                lazy-rules="ondemand"
-                :rules="enablePasswordEdit ? [requiredRule] : []"
-                filled
-                :disable="disabled"
-              >
-                <template #append>
-                  <q-icon
-                    :name="passwordVisible ? 'visibility_off' : 'visibility'"
-                    class="cursor-pointer"
-                    @click="passwordVisible = !passwordVisible"
-                  />
-                </template>
-              </q-input>
-            </template>
-          </InputToggle>
+          </q-input>
 
           <!-- TOTP Secret Key Section -->
-          <InputToggle v-model="enableTotpSecretKeyEdit" label="TOTP Secret Key">
-            <template #default="{ disabled }">
-              <TotpSecretKeyInput
-                v-model:secret-key="totpSecretKey"
-                v-model:algorithm="totpAlgorithm"
-                v-model:period="totpPeriod"
-                v-model:digits="totpDigits"
-                :disable="disabled"
-                :hint="
-                  props.hasTotp
-                    ? 'Leave empty to remove TOTP, or enter a new secret to replace it'
-                    : 'Enter the Base32 secret key to add TOTP'
-                "
-              />
+          <TotpSecretKeyInput
+            v-model:secret-key="totpSecretKey"
+            v-model:algorithm="totpAlgorithm"
+            v-model:period="totpPeriod"
+            v-model:digits="totpDigits"
+            :disable="!enableTotpSecretKeyEdit"
+            :hint="
+              props.hasTotp
+                ? 'Leave empty to remove TOTP, or enter a new secret to replace it'
+                : 'Enter the Base32 secret key to add TOTP'
+            "
+            class="toggleable-input"
+          >
+            <template #prepend>
+              <q-checkbox v-model="enableTotpSecretKeyEdit" />
             </template>
-          </InputToggle>
+          </TotpSecretKeyInput>
 
           <q-card-actions align="right" class="q-pa-md">
             <my-q-btn v-close-popup flat label="Close" :disable="loading" />
@@ -252,7 +255,11 @@ async function handleSave() {
     :title="passwordAccess.dialogTitle.value"
     :subtitle="passwordAccess.dialogSubtitle.value"
     :is-loading="passwordAccess.isLoading.value"
+    :allow-caching="passwordAccess.dialogAllowCaching.value"
+    :show-passkey-option="passwordAccess.showPasskeyOption.value"
+    :passkey-loading="passwordAccess.passkeyLoading.value"
     @password-entered="passwordAccess.handlePasswordEntered"
+    @passkey-requested="passwordAccess.handlePasskeyRequested"
     @cancel-password-request="loading = false"
   />
 </template>
@@ -260,5 +267,12 @@ async function handleSave() {
 <style scoped lang="scss">
 .q-card {
   width: 450px;
+}
+
+:deep(.toggleable-input.q-field--disabled) {
+  .q-field__prepend {
+    pointer-events: auto;
+    opacity: 1 !important;
+  }
 }
 </style>

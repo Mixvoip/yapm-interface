@@ -51,7 +51,7 @@ export class EncryptionService {
   /**
    * Convert base64 string to Uint8Array
    */
-  private base64ToUint8Array(base64: string): Uint8Array {
+  public base64ToUint8Array(base64: string): Uint8Array {
     try {
       const binaryString = atob(base64.trim());
       const bytes = new Uint8Array(binaryString.length);
@@ -67,7 +67,7 @@ export class EncryptionService {
   /**
    * Convert Uint8Array to base64 string
    */
-  private uint8ArrayToBase64(uint8Array: Uint8Array): string {
+  public uint8ArrayToBase64(uint8Array: Uint8Array): string {
     try {
       let binaryString = "";
       for (let i = 0; i < uint8Array.length; i++) {
@@ -149,7 +149,11 @@ export class EncryptionService {
 
       return this.uint8ArrayToBase64(decryptedPrivateKey);
     } catch (error) {
-      throw new Error(`Failed to decrypt user private key: ${(error as Error).message}`);
+      const message = (error as Error).message ?? "";
+      if (message.includes("wrong secret key") || message.includes("ciphertext")) {
+        throw new Error("Invalid password.");
+      }
+      throw new Error(`Failed to decrypt user private key: ${message}`);
     }
   }
 
@@ -214,6 +218,73 @@ export class EncryptionService {
     return {
       encryptedData: this.uint8ArrayToBase64(encryptedCredentials),
       clientPublicKey: this.keyPair.publicKey,
+      nonce: this.uint8ArrayToBase64(nonce),
+    };
+  }
+
+  // ============================
+  // PRF-BASED KEY DERIVATION & ENCRYPTION
+  // ============================
+
+  /**
+   * Derive a 32-byte key from PRF output using HKDF-SHA256 (Web Crypto API)
+   */
+  public async deriveKeyFromPrf(prfOutput: Uint8Array): Promise<Uint8Array> {
+    await this.ensureInitialized();
+
+    const keyMaterial = await crypto.subtle.importKey("raw", prfOutput, "HKDF", false, ["deriveBits"]);
+
+    const derivedBits = await crypto.subtle.deriveBits(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: new Uint8Array(0),
+        info: new TextEncoder().encode("yapm-private-key-v1"),
+      },
+      keyMaterial,
+      256
+    );
+
+    return new Uint8Array(derivedBits);
+  }
+
+  /**
+   * Decrypt user's private key with a PRF-derived key (no Argon2ID)
+   */
+  public async decryptUserPrivateKeyWithPrf(
+    prfDerivedKey: Uint8Array,
+    encryptedPrivateKey: string,
+    nonce: string
+  ): Promise<string> {
+    await this.ensureInitialized();
+
+    try {
+      const decryptedPrivateKey = sodium.crypto_secretbox_open_easy(
+        this.base64ToUint8Array(encryptedPrivateKey),
+        this.base64ToUint8Array(nonce),
+        prfDerivedKey
+      );
+
+      return this.uint8ArrayToBase64(decryptedPrivateKey);
+    } catch (error) {
+      throw new Error(`Failed to decrypt private key with PRF key: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * Encrypt user's private key with a PRF-derived key (for registration)
+   */
+  public async encryptPrivateKeyWithPrf(
+    privateKey: string,
+    prfDerivedKey: Uint8Array
+  ): Promise<{ encryptedPrivateKey: string; nonce: string }> {
+    await this.ensureInitialized();
+
+    const nonce = sodium.randombytes_buf(sodium.crypto_secretbox_NONCEBYTES);
+    const encryptedPrivateKey = sodium.crypto_secretbox_easy(this.base64ToUint8Array(privateKey), nonce, prfDerivedKey);
+
+    return {
+      encryptedPrivateKey: this.uint8ArrayToBase64(encryptedPrivateKey),
       nonce: this.uint8ArrayToBase64(nonce),
     };
   }

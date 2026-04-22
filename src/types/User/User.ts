@@ -7,4 +7,5 @@ export type User = UserMinimised &
     admin: boolean;
     verified: boolean;
     active: boolean;
+    hasPasskeys: boolean;
   };
